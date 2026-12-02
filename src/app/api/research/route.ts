@@ -11,6 +11,7 @@ import {
   extractGroundingMetadata,
   verifyAndAssembleBrief,
 } from "@/lib/gemini/grounding";
+import { enforceGeminiRateLimit } from "@/lib/rate-limit/gemini";
 import { buildSampleResearchBrief } from "@/lib/sample/data";
 import { isSampleModeEnabled } from "@/lib/sample/mode";
 import { sanitizeAiOutput } from "@/lib/text/sanitize";
@@ -86,6 +87,9 @@ export async function POST(request: Request) {
         { status: 200 }
       );
     }
+
+    const rateLimited = enforceGeminiRateLimit(request);
+    if (rateLimited) return rateLimited;
 
     const ai = getGeminiClient();
 

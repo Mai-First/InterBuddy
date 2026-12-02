@@ -7,6 +7,7 @@ import {
   getGeminiClient,
   mapGeminiError,
 } from "@/lib/gemini/client";
+import { enforceGeminiRateLimit } from "@/lib/rate-limit/gemini";
 import { buildSampleInterviewerTurn } from "@/lib/sample/data";
 import { isSampleModeEnabled } from "@/lib/sample/mode";
 import { stripEmDashes } from "@/lib/text/sanitize";
@@ -77,6 +78,9 @@ export async function POST(request: Request) {
         { status: 200 }
       );
     }
+
+    const rateLimited = enforceGeminiRateLimit(request);
+    if (rateLimited) return rateLimited;
 
     const ai = getGeminiClient();
 

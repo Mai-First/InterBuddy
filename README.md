@@ -107,6 +107,21 @@ In Sample Data Mode:
 
 ---
 
+## Deploying to Firebase App Hosting
+
+InterBuddy includes an [`apphosting.yaml`](apphosting.yaml) configured for [Firebase App Hosting](https://firebase.google.com/docs/app-hosting/configure) (`minInstances: 0`, `maxInstances: 1`, `cpu: 1`, `memoryMiB: 2048` for server-side Pyodide verification, and `GEMINI_API_KEY` injected at runtime from Cloud Secret Manager).
+
+1. **Create a Firebase project (Blaze plan)** and connect your GitHub repository in **Firebase Console > App Hosting > Create backend**.
+2. **Store your Gemini API key in Cloud Secret Manager** under the secret name `gemini-api-key` and grant your backend access:
+   ```bash
+   firebase apphosting:secrets:set gemini-api-key
+   firebase apphosting:secrets:grantaccess gemini-api-key --backend=<BACKEND_ID>
+   ```
+3. **Push to your connected branch** to trigger a build and rollout. Do not commit `.env.local`; `next build` requires no API key, `GEMINI_API_KEY` is injected strictly at runtime, and Sample Data Mode remains off by default.
+4. **Built-in demo rate limit**: Every Gemini-backed API route enforces an in-memory per-IP limit of **40 Gemini calls per IP per hour** (matching `maxInstances: 1`), returning HTTP `429` with a friendly *"Demo limit reached, try again later."* notice in the UI. You can adjust the cap with the optional `GEMINI_RATE_LIMIT_PER_HOUR` environment variable.
+
+---
+
 ## Voice Mode Browser Support
 
 Voice Mode uses the browser's built-in Web Speech API (`SpeechSynthesis` + `SpeechRecognition` / `webkitSpeechRecognition`):
@@ -139,6 +154,7 @@ Voice Mode uses the browser's built-in Web Speech API (`SpeechSynthesis` + `Spee
 ```text
 interbuddy/
 ├── .env.example                       # Documented env vars (GEMINI_API_KEY, optional GEMINI_MODEL)
+├── apphosting.yaml                    # Firebase App Hosting config (Secret Manager + Cloud Run)
 ├── docs/
 │   ├── DEVLOG.md                      # Phase-by-phase build & verification log
 │   └── screenshot-coding.png          # README screenshot
@@ -175,6 +191,7 @@ interbuddy/
     │   └── scoring-technical.ts
     ├── lib/
     │   ├── gemini/                    # Server-only Gemini client, task routing, 503 fallback, grounding
+    │   ├── rate-limit/                # In-memory per-IP sliding-window rate limiter (40 calls/IP/hr)
     │   ├── coding/                    # Server Pyodide verifier & AES-256-GCM sealed problem vault
     │   ├── pyodide/                   # Browser Web Worker runner with 5s timeout & live stdout
     │   ├── voice/                     # Swappable VoiceProvider interface + Web Speech API v1

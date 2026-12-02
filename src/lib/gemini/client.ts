@@ -154,7 +154,7 @@ export function getGeminiClient(): GoogleGenAI {
       code: "MISSING_API_KEY",
       status: 503,
       message:
-        "GEMINI_API_KEY is not configured on the server. Add it to .env.local and restart the dev server.",
+        "GEMINI_API_KEY is not configured on the server. Set it in your server environment (or .env.local for local dev) and restart the server.",
     });
   }
 

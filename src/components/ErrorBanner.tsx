@@ -42,13 +42,14 @@ export function ErrorBanner({
 
   const isMissingKey = error.code === "MISSING_API_KEY";
   const isSearchQuota = error.code === "SEARCH_QUOTA_EXCEEDED";
+  const isDemoRateLimit = error.code === "DEMO_RATE_LIMIT";
   const isRateLimited = error.code === "RATE_LIMITED";
 
   const Icon = isMissingKey
     ? KeyRound
     : isSearchQuota
       ? SearchX
-      : isRateLimited
+      : isRateLimited || isDemoRateLimit
         ? Timer
         : AlertCircle;
 
@@ -56,13 +57,24 @@ export function ErrorBanner({
     ? "Gemini API key required"
     : isSearchQuota
       ? "Google Search research unavailable on current quota"
-      : isRateLimited
-        ? "Gemini API rate limit reached"
-        : error.code === "NAVIGATION_TIMEOUT"
-          ? "Navigation timed out"
-          : error.code === "VALIDATION_ERROR"
-            ? "Check your interview details"
-            : "Something went wrong";
+      : isDemoRateLimit
+        ? "Demo limit reached"
+        : isRateLimited
+          ? "Gemini API rate limit reached"
+          : error.code === "NAVIGATION_TIMEOUT"
+            ? "Navigation timed out"
+            : error.code === "VALIDATION_ERROR"
+              ? "Check your interview details"
+              : "Something went wrong";
+
+  const retryHint = (() => {
+    if (!error.retryAfterSeconds || error.retryAfterSeconds <= 0) return null;
+    if (error.retryAfterSeconds >= 120) {
+      const minutes = Math.ceil(error.retryAfterSeconds / 60);
+      return `Please try again in about ${minutes} minutes.`;
+    }
+    return `Suggested wait before retrying: ~${error.retryAfterSeconds} seconds.`;
+  })();
 
   return (
     <div
@@ -81,26 +93,24 @@ export function ErrorBanner({
 
           {isMissingKey && (
             <p className="text-xs leading-relaxed opacity-90">
-              Copy{" "}
+              Set{" "}
+              <code className="font-mono px-1 py-0.5 rounded bg-white/70">
+                GEMINI_API_KEY
+              </code>{" "}
+              in your server environment (or copy{" "}
               <code className="font-mono px-1 py-0.5 rounded bg-white/70">
                 .env.example
               </code>{" "}
               to{" "}
               <code className="font-mono px-1 py-0.5 rounded bg-white/70">
                 .env.local
-              </code>
-              , set{" "}
-              <code className="font-mono px-1 py-0.5 rounded bg-white/70">
-                GEMINI_API_KEY
-              </code>
-              , and restart the Next.js server. Keys remain strictly server-side.
+              </code>{" "}
+              for local runs) and restart the server. Keys remain strictly server-side.
             </p>
           )}
 
-          {isRateLimited && error.retryAfterSeconds && (
-            <p className="text-xs opacity-90">
-              Suggested wait before retrying: ~{error.retryAfterSeconds} seconds.
-            </p>
+          {(isRateLimited || isDemoRateLimit) && retryHint && (
+            <p className="text-xs opacity-90">{retryHint}</p>
           )}
 
           {(secondaryAction || (onRetry && !isMissingKey)) && (

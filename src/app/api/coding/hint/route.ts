@@ -6,6 +6,7 @@ import {
   generateContentWithFallback,
   getGeminiClient,
 } from "@/lib/gemini/client";
+import { enforceGeminiRateLimit } from "@/lib/rate-limit/gemini";
 import { isSampleModeEnabled } from "@/lib/sample/mode";
 import { isTrivialOrEmptyPythonCode } from "@/lib/scoring/guards";
 import { stripEmDashes } from "@/lib/text/sanitize";
@@ -128,6 +129,9 @@ export async function POST(request: Request) {
     Boolean(lastVisibleResults && lastVisibleResults.length > 0);
 
   if (!isSampleModeEnabled() && (level === 1 || level === 2) && hasMeaningfulCode) {
+    const rateLimited = enforceGeminiRateLimit(request);
+    if (rateLimited) return rateLimited;
+
     try {
       const ai = getGeminiClient();
       const runSummaryLines: string[] = [];

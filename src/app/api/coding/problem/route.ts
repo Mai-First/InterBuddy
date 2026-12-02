@@ -10,6 +10,7 @@ import {
   getGeminiClient,
   mapGeminiError,
 } from "@/lib/gemini/client";
+import { enforceGeminiRateLimit } from "@/lib/rate-limit/gemini";
 import { isSampleModeEnabled } from "@/lib/sample/mode";
 import { sanitizeAiOutput } from "@/lib/text/sanitize";
 import {
@@ -229,6 +230,9 @@ export async function POST(request: Request) {
         { status: 200 }
       );
     }
+
+    const rateLimited = enforceGeminiRateLimit(request);
+    if (rateLimited) return rateLimited;
 
     const ai = getGeminiClient();
     let previousFailure: ProblemGenerationFailureFeedback | undefined;

@@ -7,6 +7,7 @@ import {
   getGeminiClient,
   mapGeminiError,
 } from "@/lib/gemini/client";
+import { enforceGeminiRateLimit } from "@/lib/rate-limit/gemini";
 import { buildSampleFeedback } from "@/lib/sample/data";
 import { isSampleModeEnabled } from "@/lib/sample/mode";
 import {
@@ -129,6 +130,9 @@ export async function POST(request: Request) {
         { status: 200 }
       );
     }
+
+    const rateLimited = enforceGeminiRateLimit(request);
+    if (rateLimited) return rateLimited;
 
     // Require Gemini API key configuration in live mode before running deterministic guards
     // so missing-key error handling stays consistent across every live API call.

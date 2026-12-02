@@ -8,6 +8,7 @@ import {
   getGeminiClient,
   mapGeminiError,
 } from "@/lib/gemini/client";
+import { enforceGeminiRateLimit } from "@/lib/rate-limit/gemini";
 import { isSampleModeEnabled } from "@/lib/sample/mode";
 import { stripEmDashes } from "@/lib/text/sanitize";
 import {
@@ -104,6 +105,9 @@ export async function POST(request: Request) {
       data.problemId,
       data.problemToken
     );
+
+    const rateLimited = enforceGeminiRateLimit(request);
+    if (rateLimited) return rateLimited;
 
     const ai = getGeminiClient();
     const { response } = await generateContentWithFallback(ai, "coding_chat", {

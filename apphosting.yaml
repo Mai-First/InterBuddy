@@ -1,0 +1,24 @@
+# Firebase App Hosting configuration for InterBuddy.
+# Docs: https://firebase.google.com/docs/app-hosting/configure
+#
+# Before deploying, create the Secret Manager secret named "gemini-api-key"
+# and grant your App Hosting backend access:
+#   firebase apphosting:secrets:set gemini-api-key
+#   firebase apphosting:secrets:grantaccess gemini-api-key --backend=<BACKEND_ID>
+
+runConfig:
+  # Scale to zero when idle and cap at 1 instance (matches the in-memory per-IP rate limiter).
+  minInstances: 0
+  maxInstances: 1
+  # 2 GiB RAM with 1 vCPU provides headroom for Next.js SSR plus server-side Pyodide
+  # hidden-test verification during Coding Mode problem generation.
+  cpu: 1
+  memoryMiB: 2048
+  concurrency: 40
+
+env:
+  # Injected from Cloud Secret Manager at runtime only (never inlined, never needed at build time).
+  - variable: GEMINI_API_KEY
+    secret: gemini-api-key
+    availability:
+      - RUNTIME

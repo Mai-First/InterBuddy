@@ -289,6 +289,7 @@ export interface ApiErrorPayload {
     | "MISSING_API_KEY"
     | "SEARCH_QUOTA_EXCEEDED"
     | "RATE_LIMITED"
+    | "DEMO_RATE_LIMIT"
     | "VALIDATION_ERROR"
     | "UPSTREAM_ERROR"
     | "PARSE_ERROR"
