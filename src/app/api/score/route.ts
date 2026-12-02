@@ -62,12 +62,15 @@ const ScoreRequestSchema = z.object({
   rubricType: z.enum(RUBRIC_TYPES),
   transcript: z.array(ScoreTranscriptEntrySchema),
   code: z.string().optional(),
+  starterCode: z.string().optional(),
   problemTitle: z.string().optional(),
   problemStatement: z.string().optional(),
+  expectedComplexity: z.string().optional(),
   hintsRevealed: z
     .array(
       z.object({
         level: z.number().int().min(1).max(3),
+        tier: z.string().optional(),
         text: z.string(),
       })
     )
@@ -131,11 +134,12 @@ export async function POST(request: Request) {
     // so missing-key error handling stays consistent across every live API call.
     const ai = getGeminiClient();
 
-    // Deterministic server-side floor: empty, one-word, ultra-short, or non-language gibberish
-    // always scores 1/4 on every criterion without relying on the LLM.
+    // Deterministic server-side floor: empty, one-word, ultra-short, trivial starter code,
+    // or non-language gibberish always scores 1/4 on every criterion without relying on the LLM.
     const degenerate = detectDegenerateCandidateResponse({
       transcript: data.transcript,
       code: data.code,
+      starterCode: data.starterCode,
     });
     if (degenerate) {
       const floorFeedback = sanitizeAiOutput(
@@ -165,6 +169,7 @@ export async function POST(request: Request) {
           code: data.code,
           problemTitle: data.problemTitle,
           problemStatement: data.problemStatement,
+          expectedComplexity: data.expectedComplexity,
           hintsRevealed: data.hintsRevealed,
           visibleResults: data.visibleResults,
           hiddenResults: data.hiddenResults,

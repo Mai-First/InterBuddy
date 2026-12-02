@@ -376,7 +376,7 @@ export function ResearchBriefView({ sessionId }: ResearchBriefViewProps) {
           </div>
         </div>
 
-        <MockInterviewPlanPanel session={session} voiceEnabled />
+        <MockInterviewPlanPanel session={session} voiceEnabled codingEnabled />
       </div>
     );
   }
@@ -610,7 +610,7 @@ export function ResearchBriefView({ sessionId }: ResearchBriefViewProps) {
       </div>
 
       {/* Mock Interview Plan & Practice Mode Selection */}
-      <MockInterviewPlanPanel session={session} voiceEnabled />
+      <MockInterviewPlanPanel session={session} voiceEnabled codingEnabled />
 
       {/* Verified Sources Ledger */}
       <section

@@ -175,7 +175,7 @@ export function MockInterviewPlanPanel({
             Ready to practice? Generate your personalized interview plan first,
             then choose your practice mode.
             {isTechnicalRound
-              ? " Because this is a Technical round, you can also jump straight into Live Coding Mode once enabled."
+              ? " Because this is a Technical round, you can also jump straight into Live Coding Mode right now."
               : ""}
           </p>
           <div className="flex flex-wrap items-center gap-3">

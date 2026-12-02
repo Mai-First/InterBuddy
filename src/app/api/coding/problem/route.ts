@@ -1,0 +1,367 @@
+import crypto from "node:crypto";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { verifyReferenceSolutionInPyodide } from "@/lib/coding/server-pyodide";
+import { sealCodingProblemSecrets } from "@/lib/coding/vault";
+import {
+  extractJsonString,
+  GeminiServiceError,
+  generateContentWithFallback,
+  getGeminiClient,
+  mapGeminiError,
+} from "@/lib/gemini/client";
+import { isSampleModeEnabled } from "@/lib/sample/mode";
+import { sanitizeAiOutput } from "@/lib/text/sanitize";
+import {
+  CodingTestCaseSchema,
+  IntakeSchema,
+  ResearchBriefSchema,
+  type ApiErrorPayload,
+  type CodingProblem,
+} from "@/lib/types/interview";
+import {
+  buildCodingProblemPrompt,
+  CODING_PROBLEM_SYSTEM_INSTRUCTION,
+  type ProblemGenerationFailureFeedback,
+} from "@/prompts/coding-problem";
+
+const CodingProblemRequestSchema = z.object({
+  intake: IntakeSchema,
+  brief: ResearchBriefSchema.optional(),
+});
+
+const RawGeneratedProblemSchema = z.object({
+  title: z.string().min(1),
+  difficulty: z.enum(["easy", "medium", "hard"]),
+  statement: z.string().min(1),
+  constraints: z.array(z.string().min(1)).min(1),
+  examples: z
+    .array(
+      z.object({
+        input: z.string().min(1),
+        output: z.string().min(1),
+        explanation: z.string().optional(),
+      })
+    )
+    .min(2),
+  functionName: z
+    .string()
+    .regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/, "functionName must be a valid Python identifier"),
+  starterCode: z.string().min(1),
+  visibleTests: z.array(CodingTestCaseSchema).min(2),
+  hiddenTests: z.array(CodingTestCaseSchema).min(3),
+  progressiveHints: z.object({
+    nudge: z.string().min(1),
+    approach: z.string().min(1),
+    nearSolution: z.string().min(1),
+  }),
+  expectedComplexity: z.string().optional(),
+  referenceSolution: z.string().min(1),
+});
+
+const MAX_GENERATION_RETRIES = 2; // Up to 3 total attempts
+
+function buildSampleCodingProblem(): CodingProblem {
+  const id = `sample-coding-${crypto.randomUUID().slice(0, 8)}`;
+  const hiddenTests = [
+    {
+      id: "h1",
+      description: "Empty event stream",
+      args: [[], 10],
+      expected: [],
+    },
+    {
+      id: "h2",
+      description: "All requests within one burst window",
+      args: [
+        [
+          ["svc-a", 1],
+          ["svc-a", 2],
+          ["svc-a", 3],
+        ],
+        5,
+      ],
+      expected: ["svc-a"],
+    },
+    {
+      id: "h3",
+      description: "Multiple services sorted alphabetically on tie",
+      args: [
+        [
+          ["svc-b", 10],
+          ["svc-a", 10],
+          ["svc-b", 12],
+          ["svc-a", 11],
+        ],
+        5,
+      ],
+      expected: ["svc-a", "svc-b"],
+    },
+    {
+      id: "h4",
+      description: "Events spaced farther than window should not trigger",
+      args: [
+        [
+          ["svc-a", 0],
+          ["svc-a", 10],
+          ["svc-a", 20],
+        ],
+        5,
+      ],
+      expected: [],
+    },
+  ];
+
+  const problemToken = sealCodingProblemSecrets({
+    problemId: id,
+    functionName: "find_bursty_services",
+    hiddenTests,
+    hints: {
+      nudge:
+        "[SAMPLE HINT 1 - Nudge] Group timestamps by service first, then look at consecutive timestamps for each service.",
+      approach:
+        "[SAMPLE HINT 2 - Approach] Store timestamps per service in a dictionary, sort each service's timestamps, and check if any adjacent pair differs by at most window_ms.",
+      nearSolution:
+        "[SAMPLE HINT 3 - Near-Solution] Build a dict mapping service -> list of timestamps. For each service, sort its list and check whether timestamps[i] - timestamps[i - 1] <= window_ms for any i >= 1. Collect matching service names and return them sorted.",
+    },
+    referenceSolution:
+      "def find_bursty_services(events, window_ms):\n    by_svc = {}\n    for svc, ts in events:\n        by_svc.setdefault(svc, []).append(ts)\n    res = []\n    for svc, times in by_svc.items():\n        times.sort()\n        for i in range(1, len(times)):\n            if times[i] - times[i - 1] <= window_ms:\n                res.append(svc)\n                break\n    return sorted(res)\n",
+    expectedComplexity: "Time O(n log n), Space O(n)",
+  });
+
+  return {
+    id,
+    title: "[SAMPLE DATA] Bursty Service Detector",
+    difficulty: "easy",
+    statement:
+      "[SAMPLE DATA] Given a list of telemetry events where each event is [service_name, timestamp_ms] and an integer window_ms, return a sorted list of unique service names that recorded at least two events within window_ms of each other (inclusive, meaning abs(t2 - t1) <= window_ms).",
+    constraints: [
+      "0 <= len(events) <= 10^4",
+      "window_ms >= 0",
+      "Timestamps may appear in unsorted order",
+    ],
+    examples: [
+      {
+        input: 'events = [["auth", 100], ["pay", 200], ["auth", 105]], window_ms = 10',
+        output: '["auth"]',
+        explanation: "auth has events at 100 and 105 (difference 5 <= 10).",
+      },
+      {
+        input: 'events = [["auth", 10], ["auth", 50]], window_ms = 10',
+        output: "[]",
+        explanation: "The gap is 40ms, which exceeds window_ms = 10.",
+      },
+    ],
+    functionName: "find_bursty_services",
+    starterCode:
+      'def find_bursty_services(events: list[list], window_ms: int) -> list[str]:\n    """Return sorted unique service names with >= 2 events within window_ms."""\n    # Write your solution here\n    pass\n',
+    visibleTests: [
+      {
+        id: "v1",
+        description: "Example 1: single bursty service",
+        args: [
+          [
+            ["auth", 100],
+            ["pay", 200],
+            ["auth", 105],
+          ],
+          10,
+        ],
+        expected: ["auth"],
+      },
+      {
+        id: "v2",
+        description: "Example 2: no service within window",
+        args: [
+          [
+            ["auth", 10],
+            ["auth", 50],
+          ],
+          10,
+        ],
+        expected: [],
+      },
+    ],
+    hiddenTestCount: hiddenTests.length,
+    problemToken,
+    expectedComplexity: "Time O(n log n), Space O(n)",
+  };
+}
+
+export async function POST(request: Request) {
+  try {
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      const payload: ApiErrorPayload = {
+        code: "VALIDATION_ERROR",
+        message: "Invalid JSON request body.",
+      };
+      return NextResponse.json(payload, { status: 400 });
+    }
+
+    const parsed = CodingProblemRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      const payload: ApiErrorPayload = {
+        code: "VALIDATION_ERROR",
+        message:
+          parsed.error.issues[0]?.message || "Invalid coding problem request.",
+      };
+      return NextResponse.json(payload, { status: 400 });
+    }
+
+    const { intake, brief } = parsed.data;
+
+    // Coding Mode is strictly restricted to technical rounds.
+    if (intake.round !== "technical") {
+      const payload: ApiErrorPayload = {
+        code: "VALIDATION_ERROR",
+        message:
+          "Live Coding Mode is only available for Technical interview rounds.",
+      };
+      return NextResponse.json(payload, { status: 400 });
+    }
+
+    if (isSampleModeEnabled()) {
+      return NextResponse.json(
+        { problem: buildSampleCodingProblem() },
+        { status: 200 }
+      );
+    }
+
+    const ai = getGeminiClient();
+    let previousFailure: ProblemGenerationFailureFeedback | undefined;
+    let lastErrorDetail = "";
+
+    for (let attempt = 1; attempt <= MAX_GENERATION_RETRIES + 1; attempt += 1) {
+      const { response } = await generateContentWithFallback(
+        ai,
+        "coding_problem",
+        {
+          contents: buildCodingProblemPrompt({
+            intake,
+            brief,
+            previousFailure,
+          }),
+          config: {
+            systemInstruction: CODING_PROBLEM_SYSTEM_INSTRUCTION,
+            responseMimeType: "application/json",
+            temperature: attempt === 1 ? 0.55 : 0.25,
+          },
+        }
+      );
+
+      const rawText = response.text?.trim();
+      if (!rawText) {
+        lastErrorDetail = "Empty model response";
+        previousFailure = {
+          attempt,
+          summary: "Previous attempt returned an empty response.",
+          failedTests: [],
+        };
+        continue;
+      }
+
+      let rawJson: unknown;
+      try {
+        rawJson = JSON.parse(extractJsonString(rawText));
+      } catch {
+        lastErrorDetail = "Invalid JSON returned by model";
+        previousFailure = {
+          attempt,
+          summary: "Previous attempt returned malformed JSON.",
+          failedTests: [],
+        };
+        continue;
+      }
+
+      const validated = RawGeneratedProblemSchema.safeParse(rawJson);
+      if (!validated.success) {
+        lastErrorDetail = validated.error.issues
+          .map((i) => `${i.path.join(".")}: ${i.message}`)
+          .join("; ");
+        previousFailure = {
+          attempt,
+          summary: `Schema validation failed: ${lastErrorDetail}`,
+          failedTests: [],
+        };
+        continue;
+      }
+
+      const candidate = validated.data;
+      const allTests = [...candidate.visibleTests, ...candidate.hiddenTests];
+
+      // Server-side Pyodide verification: referenceSolution MUST pass 100% of visible & hidden tests!
+      const verification = await verifyReferenceSolutionInPyodide({
+        code: candidate.referenceSolution,
+        functionName: candidate.functionName,
+        tests: allTests,
+      });
+
+      if (!verification.allPassed) {
+        console.warn(
+          `[InterBuddy] Coding problem attempt ${attempt} failed Pyodide verification (${verification.passedCount}/${verification.totalCount} passed).`
+        );
+        lastErrorDetail = `Reference solution passed only ${verification.passedCount}/${verification.totalCount} tests.`;
+        previousFailure = {
+          attempt,
+          summary: lastErrorDetail,
+          failedTests: verification.failures.slice(0, 6),
+        };
+        continue;
+      }
+
+      const problemId = `coding-${crypto.randomUUID().slice(0, 12)}`;
+      const sanitizedHints = sanitizeAiOutput(candidate.progressiveHints);
+      const sanitizedHiddenTests = sanitizeAiOutput(candidate.hiddenTests);
+
+      // Seal hidden tests, hints, and referenceSolution strictly on the server.
+      const problemToken = sealCodingProblemSecrets({
+        problemId,
+        functionName: candidate.functionName,
+        hiddenTests: sanitizedHiddenTests,
+        hints: sanitizedHints,
+        referenceSolution: candidate.referenceSolution,
+        expectedComplexity: candidate.expectedComplexity
+          ? sanitizeAiOutput(candidate.expectedComplexity)
+          : undefined,
+      });
+
+      // Return ONLY client-safe fields (NEVER hiddenTests, progressiveHints, or referenceSolution).
+      const clientProblem: CodingProblem = sanitizeAiOutput({
+        id: problemId,
+        title: candidate.title.trim(),
+        difficulty: candidate.difficulty,
+        statement: candidate.statement.trim(),
+        constraints: candidate.constraints.map((c) => c.trim()),
+        examples: candidate.examples,
+        functionName: candidate.functionName.trim(),
+        starterCode: candidate.starterCode,
+        visibleTests: candidate.visibleTests,
+        hiddenTestCount: sanitizedHiddenTests.length,
+        problemToken,
+        expectedComplexity: candidate.expectedComplexity?.trim(),
+      });
+
+      return NextResponse.json(
+        {
+          problem: clientProblem,
+          verifiedAttempts: attempt,
+        },
+        { status: 200 }
+      );
+    }
+
+    throw new GeminiServiceError({
+      code: "PARSE_ERROR",
+      status: 502,
+      message:
+        "Could not generate a coding problem whose hidden tests passed server verification after 3 attempts. Please click Generate Problem to try again.",
+      details: lastErrorDetail,
+    });
+  } catch (error) {
+    const mapped = mapGeminiError(error);
+    return NextResponse.json(mapped.toPayload(), { status: mapped.status });
+  }
+}

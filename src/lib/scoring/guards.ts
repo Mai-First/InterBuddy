@@ -198,12 +198,50 @@ function hasExcessiveCharRepetition(text: string): boolean {
   return /(.)\1{4,}/.test(text);
 }
 
+/**
+ * Detects empty, untouched starter code, or trivial stub Python code
+ * (only def signature, docstrings, comments, pass, ..., or bare literal returns).
+ */
+export function isTrivialOrEmptyPythonCode(
+  code?: string,
+  starterCode?: string
+): boolean {
+  if (!code || !code.trim()) return true;
+  if (starterCode && code.trim() === starterCode.trim()) return true;
+
+  // Strip triple-quoted docstrings
+  const stripped = code
+    .replace(/"""[\s\S]*?"""/g, "")
+    .replace(/'''[\s\S]*?'''/g, "");
+
+  // Process remaining lines: strip comments, blank lines, def headers, and trivial stub bodies
+  const substantiveLines = stripped
+    .split("\n")
+    .map((line) => line.replace(/#.*$/, "").trim())
+    .filter((line) => {
+      if (!line) return false;
+      if (/^def\s+[a-zA-Z_][a-zA-Z0-9_]*\s*\(/.test(line)) return false;
+      if (/^class\s+[a-zA-Z_][a-zA-Z0-9_]*\s*[:(]/.test(line)) return false;
+      if (/^(pass|\.\.\.)$/.test(line)) return false;
+      if (
+        /^return(\s+(None|0|1|-1|""|''|\[\]|\{\}|False|True))?$/.test(line)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+  return substantiveLines.length === 0;
+}
+
 export function detectDegenerateCandidateResponse(params: {
   transcript: TranscriptEntry[];
   code?: string;
+  starterCode?: string;
 }): GuardDetection | null {
-  const { transcript, code } = params;
-  const hasMeaningfulCode = Boolean(code && code.trim().length >= 25);
+  const { transcript, code, starterCode } = params;
+  const hasMeaningfulCode =
+    code !== undefined && !isTrivialOrEmptyPythonCode(code, starterCode);
   if (hasMeaningfulCode) {
     return null;
   }
@@ -217,13 +255,17 @@ export function detectDegenerateCandidateResponse(params: {
   const excerpt =
     combined.length > 120
       ? `${combined.slice(0, 117)}...`
-      : combined || "(no substantive answer provided)";
+      : combined ||
+        (code !== undefined
+          ? (code.trim().slice(0, 110) || "(empty Python editor)")
+          : "(no substantive answer provided)");
 
   const nonWhitespace = combined.replace(/\s+/g, "");
   const wordTokens = combined.match(/[A-Za-z0-9']+/g) ?? [];
   const alphaWords = combined.match(/[A-Za-z]+/g) ?? [];
 
   // 1. Empty, one-word, or extremely short response (< 5 words or < 18 non-space chars)
+  //    AND no meaningful Python implementation.
   if (
     candidateTurns.length === 0 ||
     wordTokens.length < 5 ||
@@ -231,7 +273,10 @@ export function detectDegenerateCandidateResponse(params: {
   ) {
     return {
       reason: "empty_or_too_short",
-      explanation: `The response contained only ${wordTokens.length} word${wordTokens.length === 1 ? "" : "s"} (${nonWhitespace.length} characters), which is far too brief to demonstrate any interview signal.`,
+      explanation:
+        code !== undefined
+          ? "Your Python editor contained only empty or trivial starter code with no substantive verbal or written explanation."
+          : `Your response contained only ${wordTokens.length} word${wordTokens.length === 1 ? "" : "s"} (${nonWhitespace.length} characters), which is far too brief to demonstrate any interview signal.`,
       excerpt,
     };
   }

@@ -86,23 +86,39 @@ When viewing `http://localhost:3000` inside the Antigravity side-panel preview (
 
 ---
 
-## Phase 3: Voice Mode (BUILT & PLAYWRIGHT-VERIFIED; AWAITING HANDS-ON MIC REVIEW BEFORE PHASE 4)
-- **Status**: Built and automated-verified with stubbed Web Speech APIs + live Gemini API; awaiting Mai's hands-on real-mic review before starting Phase 4.
+## Phase 3: Voice Mode (APPROVED)
+- **Verified & Approved**: Tested live by Mai on Mac with her real microphone in Chrome (spoken questions, live captions, Repeat Question, mic listening + pause tolerance + explicit `"I'm done answering"` submit, contextual follow-ups, text fallback, and direct `"you"` feedback).
+
+---
+
+## Phase 4: Coding Mode — Technical Rounds Only (BUILT & LIVE-VERIFIED; AWAITING HANDS-ON REVIEW BEFORE PHASE 5)
+- **Status**: Built and verified with Playwright + real Pyodide Web Worker + live Gemini problem generation and 5-case technical scoring; awaiting Mai's hands-on review before starting Phase 5.
 - **Built**:
-  - **Swappable voice abstraction (`src/lib/voice/`)**:
-    - `src/lib/voice/types.ts`: Provider-agnostic `VoiceProvider` interface (`getCapabilities`, `getVoices`, `speak`, `stopSpeaking`, `startListening`, `stopListening`, `resetTranscript`, `onEvent`, `dispose`) designed for a single-point swap to Gemini Live API later (`src/lib/voice/index.ts`).
-    - `src/lib/voice/web-speech.ts`: `WebSpeechVoiceProvider` wrapping browser `SpeechSynthesis` and `SpeechRecognition` / `webkitSpeechRecognition`, with continuous pause recovery (never auto-submits on silence), interim + final transcript streaming, and explicit error mapping (`mic_denied`, `stt_unsupported`, `audio_capture`, `no_speech`, `network`).
-  - **Voice Mode UI** (`src/components/MockInterviewView.tsx`, enabled on `ResearchBriefView.tsx` / `MockInterviewPlanPanel.tsx`):
-    - Selectable **Voice Mode** card on the Brief/Plan screen plus in-room `Text / Voice` toggle.
-    - Spoken interviewer questions & 1 to 2 contextual follow-ups (using the exact same `/api/interview/turn` logic as text mode) with synchronized **Live Captions**, **Repeat Question**, **Mute/Unmute**, **Speech Speed** (`0.85x` to `1.25x`), **Voice selector**, and per-question timer.
-    - Microphone recording (`Start Speaking` / `Pause Mic` / `Clear`) with live interim + final transcript preview and an explicit **`I'm done answering`** submit button.
-    - Seamless **text fallback** surfaced automatically when microphone permission is denied or `SpeechRecognition` is unsupported (explicitly listing Chrome, Edge, and Safari support vs Firefox), plus an anytime `"Type answer instead"` toggle.
-    - Honest **Privacy note** explaining browser speech recognition may send microphone audio to the browser vendor.
+  - **Runtime original problem generation + server-side Pyodide verification** (`src/prompts/coding-problem.ts`, `src/lib/coding/server-pyodide.ts`, `src/lib/coding/vault.ts`, `src/app/api/coding/problem/route.ts`):
+    - Strictly restricted to `intake.round === "technical"` (returns HTTP 400 on API and blocks non-technical sessions in UI).
+    - Generates an original Python problem tailored to company, role, and level (never copied from LeetCode/HackerRank) alongside a reference solution, visible tests, hidden tests, and 3 tiered hints.
+    - Before returning any problem, verifies the reference solution against 100% of visible and hidden tests inside server-side Pyodide (with instruction-step infinite-loop protection), automatically regenerating up to 2 retries on any mismatch.
+    - Seals `hiddenTests`, unrevealed `hints`, and `referenceSolution` on the server via AES-256-GCM (`problemToken`). `referenceSolution` NEVER leaves the server; `hiddenTests` are only unsealed at Submit & Score time via `POST /api/coding/hidden-tests`.
+  - **Monaco Python Editor + Pyodide Web Worker** (`src/components/CodingInterviewView.tsx`, `src/app/session/[id]/coding/page.tsx`, `public/pyodide-worker.js`, `src/lib/pyodide/runner.ts`, `src/app/api/pyodide/[...asset]/route.ts`):
+    - Serves whitelisted Pyodide runtime assets locally from `node_modules/pyodide/` with `Content-Length` headers for real byte-level download progress on slow connections, plus clear error banner and **Retry Python** recovery if loading fails.
+    - Runs both **Run Examples** (visible tests) and **Submit & Score** (hidden tests) inside a module Web Worker with a hard 5-second timeout (`worker.terminate()`) so infinite loops never freeze the browser tab.
+    - Displays captured `stdout`, syntax/runtime/timeout errors, and per-test pass/fail results.
+  - **Interviewer Side Panel (Text + Voice)** (`src/prompts/coding-interviewer.ts`, `src/app/api/coding/chat/route.ts`):
+    - Reuses Phase 3's `VoiceProvider` (`createVoiceProvider()`) alongside text chat.
+    - Reads the user's latest editor code, Run Examples results, and revealed hints to ask clarifying and probing questions without giving away the solution.
+  - **Tiered Progressive Hints** (`src/app/api/coding/hint/route.ts`):
+    - Three progressive tiers (`Hint 1: Nudge`, `Hint 2: Approach`, `Hint 3: Near-Solution`), each recorded and visibly factored into technical rubric scoring.
+  - **Technical Rubric Scoring & Deterministic Empty/Starter Guard** (`src/lib/scoring/guards.ts`, `src/prompts/scoring-technical.ts`, `src/app/api/score/route.ts`, `src/components/FeedbackReportView.tsx`):
+    - Detects empty, untouched starter code, or trivial stubs (`pass`, `return None/0/[]`, comments/docstrings only) with no explanation and deterministically scores `1/4` on every criterion.
+    - Calibrates hidden-test pass rates, brute-force vs optimal complexity, and hint penalties in second person (`"you"`) with zero em dashes, and renders the per-test hidden results breakdown on `/session/[id]/feedback`.
 - **Verified**:
   - `npx tsc --noEmit`, `npm run lint`, `npm run build` (`--webpack`), and zero-em-dash checks passed cleanly.
-  - **Live Research Brief re-verified** on paid tier (`gemini-3.5-flash`): 25 verified Google Search sources, zero em dashes.
-  - **Playwright Phase 3 E2E (stubbed Speech APIs + live Gemini)**:
-    - Happy path: Voice Mode selection -> spoken opening & live captions -> Repeat Question -> mic listening with interim + final transcript -> `"I'm done answering"` -> live follow-up spoken aloud -> live scoring (`3.3/4.0`, addressed to `"you"`, references `"Question 1"`, zero `"the candidate"`, zero `"Turn N"`, zero em dashes).
-    - Mic-denied fallback (`not-allowed`): fallback banner + automatic text composer completes live turn cleanly.
-    - Unsupported-browser fallback (`SpeechRecognition` undefined): banner names Chrome, Edge, and Safari + text composer completes live turn cleanly.
-- **Stopped here**: Phase 4 (Coding Mode) has NOT started.
+  - **Server Pyodide retry verified live**: Attempt 1 failed `6/7` in server Pyodide -> automatically regenerated on Attempt 2 (`"Merchant Risk Window Flagging Engine"`, 3 visible + 6 hidden tests, 9/9 passed), with zero secret leakage (`referenceSolution`/`hiddenTests`/`progressiveHints` absent from client response).
+  - **Playwright Browser E2E verified**: non-technical block on API + UI, Pyodide load failure banner + Retry recovery, slow-connection progress bar (`8%` -> `Python Ready`), Monaco editor mount, 5-second infinite-loop worker termination + post-timeout recovery, `stdout` + per-test `FAIL` output, Tier 1 Hint reveal, live Interviewer text + voice turns, and full browser **Submit & Score** -> `/feedback` (`1.7/4.0`, zero page errors).
+  - **Live-Gemini 5-case Coding Scoring Eval (`gemini-3.5-flash`)**:
+    - 1) Correct optimal (5/5 hidden, 0 hints): `[3, 4, 4, 4, 3, 3]` -> **3.5/4**
+    - 2) Brute-force correct (5/5 hidden, 0 hints): `[2, 2, 4, 3, 3, 3]` -> **2.8/4**
+    - 3) Wrong solution (1/5 hidden, 0 hints): `[1, 1, 1, 1, 2, 1]` -> **1.2/4**
+    - 4) Empty starter code, no chat (0/5 hidden, 0 hints): `[1, 1, 1, 1, 1, 1]` -> **1.0/4** *(deterministic guard)*
+    - 5) Heavy hint use (5/5 hidden, 3/3 hints): `[2, 2, 4, 1, 4, 2]` -> **2.5/4**
+- **Stopped here**: Phase 5 (History, Polish & README) has NOT started.

@@ -399,6 +399,43 @@ export function FeedbackReportView({ sessionId }: FeedbackReportViewProps) {
             </summary>
 
             <div className="mt-4 space-y-4">
+              {codingState?.lastHiddenResults &&
+                codingState.lastHiddenResults.length > 0 && (
+                  <div id="feedback-hidden-tests" className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      Hidden Test Results (
+                      {
+                        codingState.lastHiddenResults.filter((r) => r.passed)
+                          .length
+                      }
+                      /{codingState.lastHiddenResults.length} passed)
+                    </p>
+                    <ul className="space-y-1.5">
+                      {codingState.lastHiddenResults.map((res) => (
+                        <li
+                          key={res.testId}
+                          className={`text-xs rounded-lg border px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 ${
+                            res.passed
+                              ? "bg-[#edf7f0] border-[#bbf7d0] text-[#166534]"
+                              : "bg-[var(--danger-bg)] border-[var(--danger-border)] text-[var(--danger-ink)]"
+                          }`}
+                        >
+                          <span className="font-medium">
+                            {res.passed ? "PASS" : "FAIL"}: {res.description}
+                          </span>
+                          {!res.passed && (
+                            <span className="font-mono text-[11px] opacity-90">
+                              {res.error
+                                ? res.error
+                                : `got ${res.actual}, expected ${res.expected}`}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
               {codingState?.code && (
                 <div className="space-y-1.5">
                   <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">

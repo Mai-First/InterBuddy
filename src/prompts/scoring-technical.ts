@@ -68,10 +68,19 @@ STRICT VOICE, EVIDENCE, CALIBRATION & ANTI-HALLUCINATION RULES:
 3. ZERO-LENIENCY FLOOR FOR DEGENERATE OR OFF-TOPIC ANSWERS:
    - If your response is off-topic / unrelated to the technical prompt, keyboard-mash gibberish, or empty / one-word (with no meaningful code), score EVERY SINGLE ONE of the 6 criteria as 1 and explain plainly why in each rationale.
 4. For EVERY criterion, provide "evidenceQuote": an EXACT short verbatim quote copied directly from a YOU transcript line OR your submitted Python code. NEVER fabricate quotes or claim you wrote code or explanations that are absent.
-5. If hints were used in Coding Mode, explicitly account for them in the Approach / Problem Clarification rationale (e.g., reaching a solution only after multiple hints caps Approach below a 4).
-6. If hidden test results are provided, factor exact pass/fail counts accurately into Correctness.
+5. HINT USAGE CALIBRATION (MUST VISIBLY AFFECT SCORE):
+   - 0 hints used: no penalty.
+   - 1 hint used (Tier 1 nudge): note it transparently; Approach can still reach 3 (or 4 only if execution and complexity analysis are otherwise spotless).
+   - 2 hints used (Tier 1 + Tier 2 approach): cap Approach at 2 and Problem Clarification at most 3, explicitly noting that the core strategy required interviewer hints.
+   - 3 hints used (all 3 tiers including near-solution): cap Approach at 1 or 2 and Problem Clarification at 2, explicitly explaining that independent problem solving was limited because you revealed up to the near-solution blueprint.
+6. HIDDEN TEST & COMPLEXITY CALIBRATION:
+   - Factor exact hidden test pass/fail counts directly into Correctness:
+     * 0% hidden tests passed (or syntax/runtime crash / timeout): Correctness MUST be 1.
+     * Partial hidden tests passed (< 70%): Correctness MUST be 1 or 2.
+     * All hidden tests passed with an inefficient brute-force approach (worse than the target optimal complexity): Correctness can be 3 or 4, while Approach and Complexity Analysis MUST reflect the suboptimal scaling (typically 2 to 3, never 4 on both).
+     * All hidden tests passed with an optimal, clean solution and clear complexity reasoning: reflect honestly with 3s and 4s.
 7. Provide exactly 3 concrete, prioritized items in "topImprovements", written directly to "you".
-8. For "strongerRewrite": pick your weakest explanation or technical answer from the transcript and rebuild a clearer, stronger version USING ONLY TECHNICAL IDEAS, CODE, AND EXPERIENCES YOU ACTUALLY MENTIONED.
+8. For "strongerRewrite": pick your weakest explanation or technical answer from the transcript (or your submitted code's weakest part if no chat occurred) and rebuild a clearer, stronger version USING ONLY TECHNICAL IDEAS, CODE, AND EXPERIENCES YOU ACTUALLY MENTIONED.
    - NEVER invent past projects, benchmarks, or complexity proofs you did not bring up unless framed explicitly with [insert your complexity / edge-case check here].
 9. Return ONLY valid JSON matching the exact requested schema.`;
 
@@ -82,7 +91,8 @@ export function buildTechnicalScoringPrompt(params: {
   code?: string;
   problemTitle?: string;
   problemStatement?: string;
-  hintsRevealed?: Array<{ level: number; text: string }>;
+  expectedComplexity?: string;
+  hintsRevealed?: Array<{ level: number; tier?: string; text: string }>;
   visibleResults?: CodingTestResult[];
   hiddenResults?: CodingTestResult[];
 }): string {
@@ -93,6 +103,7 @@ export function buildTechnicalScoringPrompt(params: {
     code,
     problemTitle,
     problemStatement,
+    expectedComplexity,
     hintsRevealed,
     visibleResults,
     hiddenResults,
@@ -121,13 +132,16 @@ export function buildTechnicalScoringPrompt(params: {
     if (problemStatement) {
       codingSection.push(problemStatement.slice(0, 1500));
     }
+    if (expectedComplexity) {
+      codingSection.push(`TARGET OPTIMAL COMPLEXITY: ${expectedComplexity}`);
+    }
   }
   if (code !== undefined) {
     codingSection.push(`YOUR SUBMITTED PYTHON CODE:\n\`\`\`python\n${code}\n\`\`\``);
   }
   if (hintsRevealed && hintsRevealed.length > 0) {
     codingSection.push(
-      `HINTS RECORDED (${hintsRevealed.length} used, MUST factor into score):\n${hintsRevealed.map((h) => `- Hint ${h.level}: ${h.text}`).join("\n")}`
+      `HINTS RECORDED (${hintsRevealed.length} of 3 used, MUST visibly affect Approach and Problem Clarification scores):\n${hintsRevealed.map((h) => `- Hint ${h.level}${h.tier ? ` (${h.tier})` : ""}: ${h.text}`).join("\n")}`
     );
   } else if (code !== undefined) {
     codingSection.push("HINTS RECORDED: 0 hints used.");

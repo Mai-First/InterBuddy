@@ -196,6 +196,9 @@ export type InterviewFeedback = z.infer<typeof InterviewFeedbackSchema>;
 
 // --- Phase 4: Coding Mode Types (forward-compatible on Session Record) ---
 
+export const CODING_HINT_TIERS = ["nudge", "approach", "near_solution"] as const;
+export type CodingHintTier = (typeof CODING_HINT_TIERS)[number];
+
 export const CodingTestCaseSchema = z.object({
   id: z.string().min(1),
   description: z.string().min(1),
@@ -205,6 +208,12 @@ export const CodingTestCaseSchema = z.object({
 
 export type CodingTestCase = z.infer<typeof CodingTestCaseSchema>;
 
+/**
+ * Client-safe coding problem shape.
+ * Hidden test cases, unrevealed hints, and the reference solution are NEVER sent
+ * to the client when the problem is loaded; they stay sealed on the server behind
+ * `problemToken` until hint reveal or final Submit & Score.
+ */
 export const CodingProblemSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
@@ -221,9 +230,12 @@ export const CodingProblemSchema = z.object({
   functionName: z.string().min(1),
   starterCode: z.string().min(1),
   visibleTests: z.array(CodingTestCaseSchema).min(2),
-  hiddenTests: z.array(CodingTestCaseSchema).min(3),
-  progressiveHints: z.array(z.string().min(1)).min(3).max(3),
+  hiddenTestCount: z.number().int().min(3),
+  problemToken: z.string().min(1),
   expectedComplexity: z.string().optional(),
+  // Optional backwards-compat fields (never populated by /api/coding/problem)
+  hiddenTests: z.array(CodingTestCaseSchema).optional(),
+  progressiveHints: z.array(z.string().min(1)).optional(),
 });
 
 export type CodingProblem = z.infer<typeof CodingProblemSchema>;
@@ -238,17 +250,21 @@ export interface CodingTestResult {
   hidden?: boolean;
 }
 
+export interface CodingHintRecord {
+  level: 1 | 2 | 3;
+  tier: CodingHintTier;
+  text: string;
+  revealedAt: string;
+}
+
 export interface CodingSessionState {
   problem: CodingProblem;
   code: string;
-  hintsRevealed: Array<{
-    level: number;
-    text: string;
-    revealedAt: string;
-  }>;
+  hintsRevealed: CodingHintRecord[];
   lastVisibleResults?: CodingTestResult[];
   lastHiddenResults?: CodingTestResult[];
   lastStdout?: string;
+  lastError?: string;
 }
 
 export interface InterviewSessionRecord {

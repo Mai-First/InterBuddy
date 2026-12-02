@@ -34,7 +34,13 @@ export class GeminiServiceError extends Error {
   }
 }
 
-export type GeminiTask = "research" | "scoring" | "plan" | "turn";
+export type GeminiTask =
+  | "research"
+  | "scoring"
+  | "plan"
+  | "turn"
+  | "coding_problem"
+  | "coding_chat";
 
 export const GEMINI_FLASH_MODEL = "gemini-3.5-flash";
 export const GEMINI_FLASH_LITE_MODEL = "gemini-3.5-flash-lite";
@@ -48,8 +54,8 @@ export interface ModelRoutingPlan {
  * Returns primary and fallback models per task.
  * - If GEMINI_MODEL is explicitly set in the environment, it overrides everything.
  * - Otherwise:
- *   - research & scoring -> gemini-3.5-flash (fallback: gemini-3.5-flash-lite on 503/overload)
- *   - turn & plan -> gemini-3.5-flash-lite for lowest conversational latency (fallback: gemini-3.5-flash)
+ *   - research, scoring & coding_problem -> gemini-3.5-flash (fallback: gemini-3.5-flash-lite on 503/overload)
+ *   - turn, plan & coding_chat -> gemini-3.5-flash-lite for lowest conversational latency (fallback: gemini-3.5-flash)
  */
 export function getModelPlanForTask(task: GeminiTask): ModelRoutingPlan {
   const override = process.env.GEMINI_MODEL?.trim();
@@ -57,7 +63,7 @@ export function getModelPlanForTask(task: GeminiTask): ModelRoutingPlan {
     return { primary: override };
   }
 
-  if (task === "research" || task === "scoring") {
+  if (task === "research" || task === "scoring" || task === "coding_problem") {
     return {
       primary: GEMINI_FLASH_MODEL,
       fallback: GEMINI_FLASH_LITE_MODEL,
