@@ -118,3 +118,12 @@ When viewing `http://localhost:3000` inside the Antigravity side-panel preview (
 - **Verified**:
   - `npm run build` (`--webpack`), `npx tsc --noEmit`, `npm run lint`, and zero-em-dash grep passed cleanly.
   - Live API + Playwright E2E verified: 404 on removed debug paths, direct factual spec answer, concise New Grad problem + contextual Hint 1, New Grad level calibration, pre-timeout `stdout` preservation, `Enter`/`Shift+Enter` across Coding Chat & Text Interview, History chart/criteria/filter/delete/clear-all, and `375px` mobile layout with zero horizontal overflow.
+
+---
+
+## Production Deployment: Firebase App Hosting (Standalone Output)
+- **Production Architecture**: Production runs on **Firebase App Hosting** (`apphosting.yaml`: Cloud Run with `minInstances: 0`, `maxInstances: 1`, `cpu: 1`, `memoryMiB: 2048`, `GEMINI_API_KEY` from Cloud Secret Manager `gemini-api-key` at `RUNTIME`, plus in-memory 40 calls/IP/hour Gemini rate limiting).
+- **Next.js Standalone Output + Pyodide File Tracing**:
+  - Firebase App Hosting builds Next.js with `output: "standalone"`, where default JS dependency tracing only copies Pyodide's JS entrypoints and omits its non-JS runtime data files (`pyodide.asm.wasm`, `pyodide.asm.mjs`, `python_stdlib.zip`, `pyodide-lock.json`).
+  - `next.config.ts` declares `outputFileTracingIncludes` for `/api/pyodide/[...asset]`, `/api/coding/problem`, and `/api/coding/hidden-tests` including `./node_modules/pyodide/**/*`, and supports `NEXT_OUTPUT_STANDALONE=1` to reproduce the exact standalone layout locally (`node .next/standalone/server.js`).
+  - `src/lib/coding/server-pyodide.ts` pre-flight verifies required Pyodide runtime assets before invoking `loadPyodide()` (preventing Emscripten `ENOENT` `unhandledRejection` crashes) and surfaces typed `PyodideRuntimeError` failures in `/api/coding/problem` as HTTP `503` (`"Python runtime unavailable on server"`) instead of a misleading Gemini API error.

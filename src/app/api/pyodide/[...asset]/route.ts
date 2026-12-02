@@ -1,4 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { NextResponse } from "next/server";
 
@@ -11,11 +12,20 @@ const ALLOWED_ASSETS: Record<string, string> = {
   "pyodide-lock.json": "application/json; charset=utf-8",
 };
 
+function resolvePyodideDir(): string {
+  try {
+    const req = createRequire(import.meta.url);
+    return path.dirname(req.resolve("pyodide/package.json"));
+  } catch {
+    return path.join(process.cwd(), "node_modules", "pyodide");
+  }
+}
+
 /**
  * Serves whitelisted Pyodide runtime assets directly from node_modules/pyodide/
- * so browser Web Workers load Python reliably offline/locally with accurate
- * Content-Length headers for loading progress indicators and zero bloated WASM
- * binaries committed to git.
+ * (including traced standalone builds) so browser Web Workers load Python reliably
+ * with accurate Content-Length headers for loading progress indicators and zero
+ * bloated WASM binaries committed to git.
  */
 export async function GET(
   _request: Request,
@@ -32,7 +42,8 @@ export async function GET(
     return NextResponse.json({ error: "Asset not allowed" }, { status: 404 });
   }
 
-  const fullPath = path.join(process.cwd(), "node_modules", "pyodide", filename);
+  const pyodideDir = resolvePyodideDir();
+  const fullPath = path.join(pyodideDir, filename);
   try {
     const info = await stat(fullPath);
     const bytes = await readFile(fullPath);

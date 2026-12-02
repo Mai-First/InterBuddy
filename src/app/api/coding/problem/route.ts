@@ -1,7 +1,11 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { verifyReferenceSolutionInPyodide } from "@/lib/coding/server-pyodide";
+import {
+  assertServerPyodideFilesPresent,
+  PyodideRuntimeError,
+  verifyReferenceSolutionInPyodide,
+} from "@/lib/coding/server-pyodide";
 import { sealCodingProblemSecrets } from "@/lib/coding/vault";
 import {
   extractJsonString,
@@ -244,6 +248,7 @@ export async function POST(request: Request) {
     if (rateLimited) return rateLimited;
 
     const ai = getGeminiClient();
+    await assertServerPyodideFilesPresent();
     let previousFailure: ProblemGenerationFailureFeedback | undefined;
     let lastErrorDetail = "";
 
@@ -625,6 +630,16 @@ Return ONLY valid JSON:
       details: lastErrorDetail,
     });
   } catch (error) {
+    if (error instanceof PyodideRuntimeError) {
+      console.error("[InterBuddy] Server Pyodide runtime error:", error.message);
+      const payload: ApiErrorPayload = {
+        code: "PYTHON_RUNTIME_UNAVAILABLE",
+        message:
+          "Python runtime unavailable on server. Coding Mode verification could not start.",
+        details: error.message,
+      };
+      return NextResponse.json(payload, { status: 503 });
+    }
     const mapped = mapGeminiError(error);
     return NextResponse.json(mapped.toPayload(), { status: mapped.status });
   }

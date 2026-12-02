@@ -1,3 +1,6 @@
+import { access } from "node:fs/promises";
+import { createRequire } from "node:module";
+import path from "node:path";
 import type { CodingTestCase } from "@/lib/types/interview";
 
 /**
@@ -9,6 +12,20 @@ import type { CodingTestCase } from "@/lib/types/interview";
  * in a generated solution fails fast and triggers regeneration.
  */
 
+const REQUIRED_PYODIDE_FILES = [
+  "pyodide.asm.mjs",
+  "pyodide.asm.wasm",
+  "python_stdlib.zip",
+  "pyodide-lock.json",
+] as const;
+
+export class PyodideRuntimeError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "PyodideRuntimeError";
+  }
+}
+
 interface PyodideInstanceLike {
   runPythonAsync: (code: string) => Promise<unknown>;
   globals: {
@@ -19,11 +36,64 @@ interface PyodideInstanceLike {
 
 let pyodidePromise: Promise<PyodideInstanceLike> | null = null;
 
+function resolveServerPyodideDir(): string {
+  try {
+    const req = createRequire(import.meta.url);
+    return path.dirname(req.resolve("pyodide/package.json"));
+  } catch {
+    return path.join(process.cwd(), "node_modules", "pyodide");
+  }
+}
+
+async function assertPyodideAssetsPresent(pyodideDir: string): Promise<void> {
+  const missing: string[] = [];
+  for (const filename of REQUIRED_PYODIDE_FILES) {
+    try {
+      await access(path.join(pyodideDir, filename));
+    } catch {
+      missing.push(filename);
+    }
+  }
+  if (missing.length > 0) {
+    throw new PyodideRuntimeError(
+      `Missing Pyodide runtime asset(s) in ${pyodideDir}: ${missing.join(", ")}`
+    );
+  }
+}
+
+export async function assertServerPyodideFilesPresent(): Promise<void> {
+  const pyodideDir = resolveServerPyodideDir();
+  await assertPyodideAssetsPresent(pyodideDir);
+}
+
 async function getServerPyodide(): Promise<PyodideInstanceLike> {
   if (!pyodidePromise) {
-    pyodidePromise = import("pyodide").then(async ({ loadPyodide }) => {
-      const py = await loadPyodide();
-      return py as unknown as PyodideInstanceLike;
+    const loader = (async () => {
+      const pyodideDir = resolveServerPyodideDir();
+      // Check required runtime files BEFORE calling loadPyodide() so Emscripten never
+      // spawns parallel fs.readFile promises that reject with ENOENT as unhandledRejections.
+      await assertPyodideAssetsPresent(pyodideDir);
+
+      try {
+        const { loadPyodide } = await import("pyodide");
+        const py = await loadPyodide({ indexURL: pyodideDir });
+        return py as unknown as PyodideInstanceLike;
+      } catch (err) {
+        if (err instanceof PyodideRuntimeError) throw err;
+        const detail = err instanceof Error ? err.message : String(err);
+        throw new PyodideRuntimeError(
+          `Failed to initialize server Pyodide runtime: ${detail}`,
+          { cause: err }
+        );
+      }
+    })();
+
+    // Prevent Node unhandledRejection and clear cached promise so future requests can retry cleanly.
+    pyodidePromise = loader;
+    loader.catch(() => {
+      if (pyodidePromise === loader) {
+        pyodidePromise = null;
+      }
     });
   }
   return pyodidePromise;

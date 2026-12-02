@@ -290,6 +290,7 @@ export interface ApiErrorPayload {
     | "SEARCH_QUOTA_EXCEEDED"
     | "RATE_LIMITED"
     | "DEMO_RATE_LIMIT"
+    | "PYTHON_RUNTIME_UNAVAILABLE"
     | "VALIDATION_ERROR"
     | "UPSTREAM_ERROR"
     | "PARSE_ERROR"

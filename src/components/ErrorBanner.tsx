@@ -61,11 +61,13 @@ export function ErrorBanner({
         ? "Demo limit reached"
         : isRateLimited
           ? "Gemini API rate limit reached"
-          : error.code === "NAVIGATION_TIMEOUT"
-            ? "Navigation timed out"
-            : error.code === "VALIDATION_ERROR"
-              ? "Check your interview details"
-              : "Something went wrong";
+          : error.code === "PYTHON_RUNTIME_UNAVAILABLE"
+            ? "Python runtime unavailable on server"
+            : error.code === "NAVIGATION_TIMEOUT"
+              ? "Navigation timed out"
+              : error.code === "VALIDATION_ERROR"
+                ? "Check your interview details"
+                : "Something went wrong";
 
   const retryHint = (() => {
     if (!error.retryAfterSeconds || error.retryAfterSeconds <= 0) return null;
