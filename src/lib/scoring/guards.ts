@@ -350,6 +350,7 @@ export function buildDeterministicFloorFeedback(params: {
   rubricType: RubricType;
   transcript: TranscriptEntry[];
   detection: GuardDetection;
+  isCodingSession?: boolean;
   hintsRevealedCount?: number;
   hiddenTestsPassed?: number;
   hiddenTestsTotal?: number;
@@ -359,6 +360,7 @@ export function buildDeterministicFloorFeedback(params: {
     rubricType,
     transcript,
     detection,
+    isCodingSession,
     hintsRevealedCount,
     hiddenTestsPassed,
     hiddenTestsTotal,
@@ -369,7 +371,7 @@ export function buildDeterministicFloorFeedback(params: {
 
   const firstQuestion =
     transcript.find((t) => t.role === "interviewer")?.text ??
-    "Interview question";
+    (isCodingSession ? "Coding problem" : "Interview question");
 
   const isGibberish = detection.reason === "non_language_gibberish";
 
@@ -378,8 +380,8 @@ export function buildDeterministicFloorFeedback(params: {
     name: c.name,
     score: 1,
     rationale: isGibberish
-      ? `You scored 1/4 for ${c.name}: ${detection.explanation} Try answering Question 1 with a real, concrete example.`
-      : `You scored 1/4 for ${c.name}: ${detection.explanation} Share a full, structured answer with your concrete actions and outcomes.`,
+      ? `You scored 1/4 for ${c.name}: ${detection.explanation} ${isCodingSession ? "Try working through the problem with real code and a clear explanation." : "Try answering Question 1 with a real, concrete example."}`
+      : `You scored 1/4 for ${c.name}: ${detection.explanation} ${isCodingSession ? "Write a working solution for the problem and explain your approach and complexity in this session." : "Share a full, structured answer with your concrete actions and outcomes."}`,
     evidenceQuote: detection.excerpt,
   }));
 

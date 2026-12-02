@@ -1132,42 +1132,59 @@ function ActiveCodingWorkspace({
                 {problem.statement}
               </div>
 
-              {/* Examples */}
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                  Examples
-                </h3>
-                <div className="space-y-2.5">
-                  {problem.examples.map((ex, i) => (
-                    <div
-                      key={`ex-${i}`}
-                      className="rounded-xl bg-[var(--bg-subtle)]/75 border border-[var(--border-hairline)] p-3 text-xs space-y-1 font-mono"
-                    >
-                      <p>
-                        <span className="font-semibold text-[var(--ink-secondary)]">
-                          Input:{" "}
-                        </span>
-                        <span className="text-[var(--ink-primary)]">
-                          {ex.input}
-                        </span>
-                      </p>
-                      <p>
-                        <span className="font-semibold text-[var(--ink-secondary)]">
-                          Output:{" "}
-                        </span>
-                        <span className="text-[var(--ink-primary)]">
-                          {ex.output}
-                        </span>
-                      </p>
-                      {ex.explanation && (
-                        <p className="font-sans text-[var(--ink-secondary)] pt-0.5">
-                          {ex.explanation}
-                        </p>
-                      )}
+              {/* Examples (1-to-1 with every visible test run by "Run Examples") */}
+              {(() => {
+                const displayedExamples = problem.visibleTests.map((vt, idx) => {
+                  const existing = problem.examples[idx];
+                  if (existing) return existing;
+                  return {
+                    input: vt.args.map((a) => JSON.stringify(a)).join(", "),
+                    output: JSON.stringify(vt.expected),
+                    explanation: vt.description,
+                  };
+                });
+                return (
+                  <div className="space-y-2.5" id="coding-examples-section">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                      Examples ({displayedExamples.length})
+                    </h3>
+                    <div className="space-y-2.5">
+                      {displayedExamples.map((ex, i) => (
+                        <div
+                          key={`ex-${i}`}
+                          data-coding-example="true"
+                          className="rounded-xl bg-[var(--bg-subtle)]/75 border border-[var(--border-hairline)] p-3 text-xs space-y-1 font-mono"
+                        >
+                          <p className="font-sans text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                            Example {i + 1}
+                          </p>
+                          <p>
+                            <span className="font-semibold text-[var(--ink-secondary)]">
+                              Input:{" "}
+                            </span>
+                            <span className="text-[var(--ink-primary)]">
+                              {ex.input}
+                            </span>
+                          </p>
+                          <p>
+                            <span className="font-semibold text-[var(--ink-secondary)]">
+                              Output:{" "}
+                            </span>
+                            <span className="text-[var(--ink-primary)]">
+                              {ex.output}
+                            </span>
+                          </p>
+                          {ex.explanation && (
+                            <p className="font-sans text-[var(--ink-secondary)] pt-0.5">
+                              {ex.explanation}
+                            </p>
+                          )}
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </div>
+                  </div>
+                );
+              })()}
 
               {/* Constraints */}
               <div className="space-y-2">

@@ -152,6 +152,9 @@ export async function POST(request: Request) {
           rubricType: data.rubricType,
           transcript: data.transcript,
           detection: degenerate,
+          isCodingSession: Boolean(
+            data.code !== undefined || data.problemTitle
+          ),
           hintsRevealedCount: data.hintsRevealed?.length,
           hiddenTestsPassed: hiddenPassed,
           hiddenTestsTotal: hiddenTotal,

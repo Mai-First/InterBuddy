@@ -50,7 +50,16 @@ const RawGeneratedProblemSchema = z.object({
     .regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/, "functionName must be a valid Python identifier"),
   starterCode: z.string().min(1),
   visibleTests: z.array(CodingTestCaseSchema).min(2),
-  hiddenTests: z.array(CodingTestCaseSchema).min(3),
+  hiddenTests: z.array(CodingTestCaseSchema).min(5),
+  ruleChecks: z
+    .array(
+      z.object({
+        ruleName: z.string().min(1),
+        mutantCode: z.string().min(1),
+      })
+    )
+    .min(1)
+    .max(4),
   progressiveHints: z.object({
     nudge: z.string().min(1),
     approach: z.string().min(1),
@@ -316,9 +325,248 @@ export async function POST(request: Request) {
         continue;
       }
 
+      const evaluateMutants = async (
+        visTests: typeof candidate.visibleTests,
+        hidTests: typeof candidate.hiddenTests
+      ) => {
+        const weak: Array<{
+          ruleIndex: number;
+          ruleName: string;
+          mutantCode: string;
+          visibleWrongAnswers: number;
+          hiddenWrongAnswers: number;
+          mutantError?: string;
+        }> = [];
+
+        for (let rIdx = 0; rIdx < candidate.ruleChecks.length; rIdx += 1) {
+          const rc = candidate.ruleChecks[rIdx];
+          const visMutant = await verifyReferenceSolutionInPyodide({
+            code: rc.mutantCode,
+            functionName: candidate.functionName,
+            tests: visTests,
+          });
+          const hidMutant = await verifyReferenceSolutionInPyodide({
+            code: rc.mutantCode,
+            functionName: candidate.functionName,
+            tests: hidTests,
+          });
+
+          const visibleWrongAnswers = visMutant.failures.filter((f) => !f.error).length;
+          const hiddenWrongAnswers = hidMutant.failures.filter((f) => !f.error).length;
+
+          if (visibleWrongAnswers < 1 || hiddenWrongAnswers < 2) {
+            const mutantError =
+              visMutant.failures.find((f) => f.error)?.error ||
+              hidMutant.failures.find((f) => f.error)?.error;
+            weak.push({
+              ruleIndex: rIdx,
+              ruleName: rc.ruleName,
+              mutantCode: rc.mutantCode,
+              visibleWrongAnswers,
+              hiddenWrongAnswers,
+              mutantError,
+            });
+          }
+        }
+        return weak;
+      };
+
+      // Server-side drop-one-rule mutant verification:
+      // Every stated rule MUST be discriminated by >= 1 visible example AND >= 2 hidden tests
+      // where skipping ONLY that rule produces a clean wrong answer (not a syntax/runtime crash).
+      const activeVisibleTests = [...candidate.visibleTests];
+      const activeExamples = [...candidate.examples];
+      const activeHiddenTests = [...candidate.hiddenTests];
+      let weakRules = await evaluateMutants(activeVisibleTests, activeHiddenTests);
+
+      // Fast targeted test-strengthening repair: if referenceSolution already passed 100% of tests
+      // and only 1+ rule checks lacked discriminating tests, ask Gemini (fast model) to add ONLY
+      // the missing discriminating test cases rather than regenerating the whole problem from scratch.
+      if (weakRules.length > 0) {
+        try {
+          const RepairSchema = z.object({
+            extraVisibleTests: z
+              .array(
+                CodingTestCaseSchema.extend({
+                  exampleInput: z.string().optional(),
+                  exampleExplanation: z.string().optional(),
+                })
+              )
+              .default([]),
+            extraHiddenTests: z.array(CodingTestCaseSchema).default([]),
+          });
+
+          const weakSummary = weakRules
+            .map(
+              (w) =>
+                `- Rule "${w.ruleName}": currently ${w.visibleWrongAnswers} visible wrong (need >= 1), ${w.hiddenWrongAnswers} hidden wrong (need >= 2).\n  Mutant omitting this rule:\n${w.mutantCode}`
+            )
+            .join("\n\n");
+
+          const repairPrompt = `We have a verified Python coding problem whose referenceSolution passes 100% of tests, but some stated rules need stronger test cases so that skipping a rule produces a DIFFERENT (wrong) answer.
+
+PROBLEM: ${candidate.title}
+FUNCTION: ${candidate.functionName}
+CONSTRAINTS (EVERY new test MUST strictly obey ALL constraints):
+${candidate.constraints.map((c) => `- ${c}`).join("\n")}
+
+REFERENCE SOLUTION:
+\`\`\`python
+${candidate.referenceSolution}
+\`\`\`
+
+WEAK RULES TO STRENGTHEN:
+${weakSummary}
+
+Generate ONLY the missing compact test cases where referenceSolution(*args) returns \`expected\` AND the mutant omitting that rule returns a DIFFERENT value (without crashing):
+- For each rule with 0 visible wrong answers, add 1 entry to "extraVisibleTests".
+- For each rule with < 2 hidden wrong answers, add enough entries to "extraHiddenTests" (1 or 2) so at least 2 hidden tests fail when that rule is omitted.
+- Double-check every \`expected\` by tracing the exact referenceSolution above. Never use em dashes.
+
+Return ONLY valid JSON:
+{
+  "extraVisibleTests": [
+    {
+      "id": "v_rule1",
+      "description": "Concise test description",
+      "args": [...],
+      "expected": ...,
+      "exampleInput": "param = ...",
+      "exampleExplanation": "Brief walkthrough showing why this rule changes the output."
+    }
+  ],
+  "extraHiddenTests": [
+    {
+      "id": "h_rule1_a",
+      "description": "Concise test description",
+      "args": [...],
+      "expected": ...
+    }
+  ]
+}`;
+
+          const { response: repairResp } = await generateContentWithFallback(
+            ai,
+            "coding_chat",
+            {
+              contents: repairPrompt,
+              config: {
+                systemInstruction:
+                  "You are a Staff Engineer writing compact, high-signal Python unit tests that discriminate specific problem rules while strictly obeying all stated constraints. Return ONLY valid JSON. Never use em dashes.",
+                responseMimeType: "application/json",
+                temperature: 0.2,
+              },
+            }
+          );
+
+          const repairRaw = repairResp.text?.trim();
+          if (repairRaw) {
+            const parsedRepair = RepairSchema.safeParse(
+              JSON.parse(extractJsonString(repairRaw))
+            );
+            if (parsedRepair.success) {
+              const { extraVisibleTests, extraHiddenTests } = parsedRepair.data;
+              const newTestsToVerify = [
+                ...extraVisibleTests.map((t, i) => ({
+                  id: `vr${i + 1}`,
+                  description: t.description,
+                  args: t.args,
+                  expected: t.expected,
+                })),
+                ...extraHiddenTests.map((t, i) => ({
+                  id: `hr${i + 1}`,
+                  description: t.description,
+                  args: t.args,
+                  expected: t.expected,
+                })),
+              ];
+
+              if (newTestsToVerify.length > 0) {
+                const repairCheck = await verifyReferenceSolutionInPyodide({
+                  code: candidate.referenceSolution,
+                  functionName: candidate.functionName,
+                  tests: newTestsToVerify,
+                });
+
+                const failedIds = new Set(repairCheck.failures.map((f) => f.id));
+                const passingExtraVisible = extraVisibleTests.filter(
+                  (_, i) => !failedIds.has(`vr${i + 1}`)
+                );
+                const passingExtraHidden = extraHiddenTests.filter(
+                  (_, i) => !failedIds.has(`hr${i + 1}`)
+                );
+
+                if (passingExtraVisible.length > 0) {
+                  for (const ev of passingExtraVisible) {
+                    const nextIdx = activeVisibleTests.length + 1;
+                    activeVisibleTests.push({
+                      id: `v${nextIdx}`,
+                      description: ev.description,
+                      args: ev.args,
+                      expected: ev.expected,
+                    });
+                    activeExamples.push({
+                      input:
+                        ev.exampleInput?.trim() ||
+                        ev.args.map((a) => JSON.stringify(a)).join(", "),
+                      output: JSON.stringify(ev.expected),
+                      explanation: ev.exampleExplanation?.trim() || ev.description,
+                    });
+                  }
+                }
+
+                if (passingExtraHidden.length > 0) {
+                  for (const eh of passingExtraHidden) {
+                    const nextIdx = activeHiddenTests.length + 1;
+                    activeHiddenTests.push({
+                      id: `h${nextIdx}`,
+                      description: eh.description,
+                      args: eh.args,
+                      expected: eh.expected,
+                    });
+                  }
+                }
+
+                weakRules = await evaluateMutants(
+                  activeVisibleTests,
+                  activeHiddenTests
+                );
+              }
+            }
+          }
+        } catch (repairErr) {
+          console.warn(
+            "[InterBuddy] Fast test-strengthening repair skipped:",
+            repairErr instanceof Error ? repairErr.message : String(repairErr)
+          );
+        }
+      }
+
+      if (weakRules.length > 0) {
+        const weakRuleFailures: ProblemGenerationFailureFeedback["failedTests"] =
+          weakRules.map((w) => ({
+            id: `rule-${w.ruleIndex + 1}`,
+            description: `Drop-one-rule check "${w.ruleName}"`,
+            expected: ">= 1 visible wrong answer AND >= 2 hidden wrong answers",
+            actual: `${w.visibleWrongAnswers}/${activeVisibleTests.length} visible wrong, ${w.hiddenWrongAnswers}/${activeHiddenTests.length} hidden wrong`,
+            error: w.mutantError,
+          }));
+        console.warn(
+          `[InterBuddy] Coding problem attempt ${attempt} failed drop-one-rule coverage check (${weakRuleFailures.length} weak rule(s)).`
+        );
+        lastErrorDetail = `Test suite did not sufficiently exercise all stated rules (${weakRuleFailures.length} rule check(s) failed).`;
+        previousFailure = {
+          attempt,
+          summary:
+            "Every stated rule MUST cause a wrong answer on at least 1 visible example AND at least 2 hidden tests when omitted.",
+          failedTests: weakRuleFailures,
+        };
+        continue;
+      }
+
       const problemId = `coding-${crypto.randomUUID().slice(0, 12)}`;
       const sanitizedHints = sanitizeAiOutput(candidate.progressiveHints);
-      const sanitizedHiddenTests = sanitizeAiOutput(candidate.hiddenTests);
+      const sanitizedHiddenTests = sanitizeAiOutput(activeHiddenTests);
 
       // Seal hidden tests, hints, and referenceSolution strictly on the server.
       const problemToken = sealCodingProblemSecrets({
@@ -332,17 +580,28 @@ export async function POST(request: Request) {
           : undefined,
       });
 
-      // Return ONLY client-safe fields (NEVER hiddenTests, progressiveHints, or referenceSolution).
+      // Guarantee 1-to-1 correspondence between examples displayed in the panel and visibleTests run in the console.
+      const syncedExamples = activeVisibleTests.map((vt, idx) => {
+        const existing = activeExamples[idx];
+        if (existing) return existing;
+        return {
+          input: vt.args.map((a) => JSON.stringify(a)).join(", "),
+          output: JSON.stringify(vt.expected),
+          explanation: vt.description,
+        };
+      });
+
+      // Return ONLY client-safe fields (NEVER hiddenTests, progressiveHints, ruleChecks, or referenceSolution).
       const clientProblem: CodingProblem = sanitizeAiOutput({
         id: problemId,
         title: candidate.title.trim(),
         difficulty: candidate.difficulty,
         statement: candidate.statement.trim(),
         constraints: candidate.constraints.map((c) => c.trim()),
-        examples: candidate.examples,
+        examples: syncedExamples,
         functionName: candidate.functionName.trim(),
         starterCode: candidate.starterCode,
-        visibleTests: candidate.visibleTests,
+        visibleTests: activeVisibleTests,
         hiddenTestCount: sanitizedHiddenTests.length,
         problemToken,
         expectedComplexity: candidate.expectedComplexity?.trim(),
@@ -352,6 +611,7 @@ export async function POST(request: Request) {
         {
           problem: clientProblem,
           verifiedAttempts: attempt,
+          ruleChecksVerified: candidate.ruleChecks.length,
         },
         { status: 200 }
       );

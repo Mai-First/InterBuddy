@@ -21,9 +21,11 @@ STRICT ORIGINALITY, CLARITY & VERIFICATION RULES:
    - Implement a single top-level function \`def <functionName>(...):\` using ONLY the Python 3 standard library.
    - Every test case's \`args\` MUST be a JSON array of positional arguments passed as \`functionName(*args)\`, and \`expected\` MUST be a deterministic JSON-serializable value (int, bool, str, list, dict, or null).
    - Avoid floating-point precision ambiguity (prefer integers or explicitly rounded values) and specify deterministic tie-breaking / output ordering clearly in the statement whenever multiple valid orders could exist.
-4. THOROUGH TEST COVERAGE & STRICT SPEC CONSISTENCY:
-   - Provide 2 to 3 \`visibleTests\` matching the exact examples shown in the problem statement.
-   - Provide 5 to 6 \`hiddenTests\` covering: empty or minimum-size inputs, duplicates/ties (ONLY if allowed by your stated constraints), boundary values, and 1 larger multi-case test (15 to 35 items; keep every JSON test input compact so the response stays concise and fast!).
+4. THOROUGH TEST COVERAGE, RULE DISCRIMINATION & STRICT SPEC CONSISTENCY (CRITICAL):
+   - EXACT 1-TO-1 EXAMPLES AND VISIBLE TESTS: Provide 2 to 3 \`examples\` AND the EXACT same number of \`visibleTests\` (\`examples.length === visibleTests.length\`), in the exact same order, so every visible test executed by "Run Examples" is displayed in the problem panel.
+   - RULE DISCRIMINATION (MANDATORY): Every single stated rule or condition in the problem MUST be actively exercised by AT LEAST 1 visible example AND AT LEAST 2 hidden tests where a solution that skips/ignores ONLY that rule produces a different (wrong) output! Never leave any stated rule redundant or trivially satisfied across all visible examples or across most hidden tests.
+   - Provide 6 to 7 \`hiddenTests\` covering: at least 2 discriminating hidden tests per stated rule, empty or minimum-size inputs, duplicates/ties (ONLY if allowed by your stated constraints), boundary values, and 1 larger multi-case test (15 to 30 items; keep every JSON test input compact so the response stays concise and fast!).
+   - DROP-ONE-RULE MUTANT CHECKS (\`ruleChecks\`): Provide 1 to 2 \`ruleChecks\` entries (one for each of the 1 to 2 main rules/conditions in your problem). Each entry has a concise, valid Python 3 implementation \`mutantCode\` of \`functionName\` that keeps all other rules intact EXCEPT it intentionally omits/ignores ONLY that single rule. Our server runs each \`mutantCode\` in Pyodide and verifies that omitting that rule executes cleanly and produces a wrong answer on at least 1 visible example AND at least 2 hidden tests!
    - STRICT SPEC CONSISTENCY: EVERY single visible test and hidden test MUST obey EVERY constraint and guarantee stated in \`statement\` and \`constraints\`. For example, if the statement says IDs are unique, no hidden test may contain duplicate IDs; if constraints say values are positive integers, no hidden test may pass zero or negative numbers.
    - Your \`referenceSolution\` MUST pass 100% of \`visibleTests\` AND 100% of \`hiddenTests\` on the first try! Double-check every single test's \`expected\` value by tracing your exact \`referenceSolution\` logic carefully.
 5. TIERED PROGRESSIVE HINTS (EXACTLY 3):
@@ -82,14 +84,14 @@ export function buildCodingProblemPrompt(params: {
   const retryNotice = previousFailure
     ? `\nPREVIOUS ATTEMPT FAILED SERVER-SIDE PYODIDE VERIFICATION (Attempt ${previousFailure.attempt}):
 ${previousFailure.summary}
-Failed test details:
+Failure details:
 ${previousFailure.failedTests
   .map(
     (f) =>
       `- ${f.id} (${f.description}): expected=${f.expected}, actual=${f.actual ?? "(none)"}${f.error ? `, error=${f.error}` : ""}`
   )
   .join("\n")}
-Generate a clean, bug-free problem and verify mathematically that your referenceSolution returns the exact expected output for EVERY visible and hidden test.\n`
+Fix the issue completely: verify mathematically that referenceSolution passes 100% of visible and hidden tests, AND verify that every ruleChecks mutant executes cleanly and produces a wrong answer on at least 1 visible example AND at least 2 hidden tests.\n`
     : "";
 
   return `Design ONE original Python coding interview problem for:
@@ -97,7 +99,7 @@ Generate a clean, bug-free problem and verify mathematically that your reference
 - Role: ${intake.roleTitle}
 - Level: ${LEVEL_LABELS[intake.level]}
 ${briefSignals ? `\n${briefSignals}\n` : ""}${extras ? `\n${extras}\n` : ""}${retryNotice}
-Return a single JSON object with this exact shape (NEVER use em dashes):
+Return a single JSON object with this exact shape (NEVER use em dashes; examples and visibleTests MUST have the EXACT same length and 1-to-1 order):
 {
   "title": "Concise, original problem title (e.g., Adaptive Rate Window Merger)",
   "difficulty": "easy" | "medium" | "hard",
@@ -129,6 +131,12 @@ Return a single JSON object with this exact shape (NEVER use em dashes):
       "description": "Empty or minimal input edge case",
       "args": [[], 1],
       "expected": 0
+    }
+  ],
+  "ruleChecks": [
+    {
+      "ruleName": "Short label of stated rule #1",
+      "mutantCode": "def snake_case_function_name(arg1: list[int], arg2: int) -> int:\\n    # Valid Python solution implementing all rules EXCEPT rule #1; must fail >= 1 visible and >= 2 hidden tests\\n    ..."
     }
   ],
   "progressiveHints": {
