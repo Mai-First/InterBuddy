@@ -685,16 +685,19 @@ export function IntakeForm() {
       {/* Recent briefs saved locally */}
       {recentSessions.length > 0 && (
         <section aria-labelledby="recent-briefs-heading" className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2
               id="recent-briefs-heading"
               className="text-sm font-semibold text-[var(--ink-secondary)] uppercase tracking-wider"
             >
-              Recent local briefs
+              Recent local sessions
             </h2>
-            <span className="text-xs text-[var(--ink-muted)]">
-              Saved in this browser
-            </span>
+            <Link
+              href="/history"
+              className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+            >
+              View all history ({allSessions.length})
+            </Link>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

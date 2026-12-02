@@ -46,6 +46,7 @@ export class PyodideWorkerRunner {
     resolve: (output: PyodideRunOutput) => void;
     tests: CodingTestCase[];
     hidden: boolean;
+    stdoutBuffer: string;
   } | null = null;
   private runCounter = 0;
   private isDisposed = false;
@@ -132,12 +133,19 @@ export class PyodideWorkerRunner {
         return;
       }
 
+      if (msg.type === "stdout" && this.activeRun && this.activeRun.runId === msg.runId) {
+        if (this.activeRun.stdoutBuffer.length < 20500) {
+          this.activeRun.stdoutBuffer += String(msg.text || "");
+        }
+        return;
+      }
+
       if (msg.type === "result" && this.activeRun && this.activeRun.runId === msg.runId) {
         const pending = this.activeRun;
         window.clearTimeout(pending.timer);
         this.activeRun = null;
         pending.resolve({
-          stdout: String(msg.stdout || ""),
+          stdout: String(msg.stdout || pending.stdoutBuffer || ""),
           error: msg.error ? String(msg.error) : null,
           timedOut: false,
           results: Array.isArray(msg.results)
@@ -168,7 +176,7 @@ export class PyodideWorkerRunner {
         window.clearTimeout(pending.timer);
         this.activeRun = null;
         pending.resolve({
-          stdout: "",
+          stdout: pending.stdoutBuffer,
           error: message,
           timedOut: false,
           results: pending.tests.map((t) => ({
@@ -286,7 +294,8 @@ export class PyodideWorkerRunner {
 
     return await new Promise<PyodideRunOutput>((resolve) => {
       const timer = window.setTimeout(() => {
-        if (this.activeRun?.runId !== runId) return;
+        if (!this.activeRun || this.activeRun.runId !== runId) return;
+        const capturedStdout = this.activeRun.stdoutBuffer;
         this.activeRun = null;
 
         // Immediately terminate the worker to kill any infinite loop cleanly!
@@ -302,7 +311,7 @@ export class PyodideWorkerRunner {
 
         const timeoutMsg = `Execution timed out after ${Math.round(timeoutMs / 1000)} seconds (possible infinite loop). Check your loop conditions and try again.`;
         resolve({
-          stdout: "",
+          stdout: capturedStdout,
           error: timeoutMsg,
           timedOut: true,
           results: tests.map((t) => ({
@@ -322,6 +331,7 @@ export class PyodideWorkerRunner {
         resolve,
         tests,
         hidden,
+        stdoutBuffer: "",
       };
 
       worker.postMessage({

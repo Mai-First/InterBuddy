@@ -171,3 +171,24 @@ export function toggleChecklistItem(
     return { ...session, checkedChecklistIds };
   });
 }
+
+export function deleteSession(sessionId: string): void {
+  const remaining = listSessions().filter((s) => s.id !== sessionId);
+  saveAllSessions(remaining);
+}
+
+export function clearAllSessions(): void {
+  saveAllSessions([]);
+}
+
+export function exportSessionsJson(): string {
+  return JSON.stringify(
+    {
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      sessions: listSessions(),
+    },
+    null,
+    2
+  );
+}

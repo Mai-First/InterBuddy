@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Compass } from "lucide-react";
+import { Compass, History } from "lucide-react";
 
 const STEPS = [
   { id: "intake", label: "1. Intake", match: (p: string) => p === "/" },
@@ -29,15 +29,16 @@ export function SiteHeader() {
   // Inside blob: preview iframes, location.pathname may be "https://.../uuid",
   // which would otherwise cause an SSR-vs-client hydration mismatch on active step styling.
   const safePathname = pathname && pathname.startsWith("/") ? pathname : "/";
+  const isHistoryActive = safePathname.startsWith("/history");
 
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 backdrop-blur-sm">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
         <Link
           href="/"
           prefetch={false}
           id="nav-brand-home"
-          className="inline-flex items-center gap-2.5 text-[var(--ink-primary)] hover:opacity-90 transition-opacity"
+          className="inline-flex items-center gap-2.5 text-[var(--ink-primary)] hover:opacity-90 transition-opacity shrink-0"
         >
           <span className="w-8 h-8 rounded-lg bg-[var(--accent-primary)] text-white inline-flex items-center justify-center shadow-xs">
             <Compass className="w-4 h-4" aria-hidden="true" />
@@ -49,7 +50,7 @@ export function SiteHeader() {
 
         <nav
           aria-label="Interview workflow steps"
-          className="hidden md:flex items-center gap-1.5"
+          className="hidden lg:flex items-center gap-1.5"
         >
           {STEPS.map((step) => {
             const active = step.match(safePathname);
@@ -69,7 +70,24 @@ export function SiteHeader() {
           })}
         </nav>
 
-        <div className="flex items-center gap-2">
+        <nav
+          aria-label="Primary navigation"
+          className="flex items-center gap-1.5 sm:gap-2 shrink-0"
+        >
+          <Link
+            href="/history"
+            prefetch={false}
+            id="nav-history"
+            aria-current={isHistoryActive ? "page" : undefined}
+            className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium px-2.5 py-1.5 rounded-lg transition-colors ${
+              isHistoryActive
+                ? "bg-[var(--accent-soft)] text-[var(--accent-primary)] border border-[var(--accent-border)]"
+                : "text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)]"
+            }`}
+          >
+            <History className="w-3.5 h-3.5" aria-hidden="true" />
+            History
+          </Link>
           <Link
             href="/"
             prefetch={false}
@@ -78,7 +96,7 @@ export function SiteHeader() {
           >
             New Prep
           </Link>
-        </div>
+        </nav>
       </div>
     </header>
   );

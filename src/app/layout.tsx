@@ -61,7 +61,7 @@ export default function RootLayout({
           <SiteHeader />
         </Suspense>
         <SampleModeBanner />
-        <main id="main-content" className="flex-1 w-full">
+        <main id="main-content" tabIndex={-1} className="flex-1 w-full focus:outline-none">
           {children}
         </main>
         <footer className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/70 py-5 mt-16">

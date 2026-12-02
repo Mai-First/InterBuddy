@@ -644,7 +644,7 @@ function ActiveInterviewRoom({
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       void submitAnswer(answerDraft, "text");
     }
@@ -1278,19 +1278,27 @@ function ActiveInterviewRoom({
                 ref={textareaRef}
                 id="interview-answer-input"
                 rows={4}
-                placeholder="Type your response as you would speak it in a real interview... (Ctrl/Cmd + Enter to submit)"
+                placeholder="Type your response as you would speak it in a real interview... (Enter to send, Shift+Enter for a new line)"
                 value={answerDraft}
                 onChange={(e) => setAnswerDraft(e.target.value)}
                 onKeyDown={handleKeyDown}
                 disabled={isInterviewerThinking || isScoring}
                 className="ib-input resize-y"
               />
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-[var(--ink-muted)]">
-                  {followUpCount === 0
-                    ? "The interviewer will listen and ask 1 to 2 follow-ups based on your specifics."
-                    : `Follow-up ${followUpCount} of up to 2 on Question ${questionIndex + 1}.`}
-                </span>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-0.5">
+                  <span className="block text-xs text-[var(--ink-muted)]">
+                    {followUpCount === 0
+                      ? "The interviewer will listen and ask 1 to 2 follow-ups based on your specifics."
+                      : `Follow-up ${followUpCount} of up to 2 on Question ${questionIndex + 1}.`}
+                  </span>
+                  <span
+                    id="interview-keyboard-hint"
+                    className="block text-[11px] text-[var(--ink-muted)]"
+                  >
+                    Press <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">Enter</kbd> to send, <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">Shift+Enter</kbd> for a new line.
+                  </span>
+                </div>
                 <button
                   id="interview-send-button"
                   type="submit"

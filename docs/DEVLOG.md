@@ -91,34 +91,30 @@ When viewing `http://localhost:3000` inside the Antigravity side-panel preview (
 
 ---
 
-## Phase 4: Coding Mode — Technical Rounds Only (BUILT & LIVE-VERIFIED; AWAITING HANDS-ON REVIEW BEFORE PHASE 5)
-- **Status**: Built and verified with Playwright + real Pyodide Web Worker + live Gemini problem generation and 5-case technical scoring; awaiting Mai's hands-on review before starting Phase 5.
+## Phase 4: Coding Mode (Technical Rounds Only) (APPROVED)
+- **Verified & Approved**: Tested live in Chrome on Mac (Stripe, New Grad, skip-research path): problem generated & Pyodide-verified, infinite loop timed out cleanly and worker auto-restarted, `stdout` and per-example expected vs actual rendered, interviewer referenced user code, hint counter worked, 6/6 hidden tests passed, scored 3.3/4.
+- **Post-approval polish completed alongside Phase 5**:
+  1. **Direct factual spec answers**: `src/prompts/coding-interviewer.ts` now instructs the interviewer to answer factual clarifying questions about the specification and constraints directly (deflecting Socratically ONLY on approach/solution questions), and `src/prompts/coding-problem.ts` explicitly enforces that no hidden test may contradict any stated constraint.
+  2. **Contextual Hint 1 & Hint 2**: `POST /api/coding/hint` now accepts the user's current code, last Run Examples results, errors, and stdout so Hint 1 (Nudge) and Hint 2 (Approach) adapt to what the user has already implemented and target their real bug or missing rule without repeating completed work or giving away the solution.
+  3. **Pre-timeout stdout preserved**: `public/pyodide-worker.js` streams `stdout` chunks live to `PyodideWorkerRunner` (`src/lib/pyodide/runner.ts`) with a safety cap so any `print()` output produced before a 5-second infinite-loop timeout is preserved and shown alongside the timeout message.
+  4. **Consistent Enter / Shift+Enter**: Both Text Interview (`MockInterviewView.tsx`) and Coding Chat (`CodingInterviewView.tsx`) now send on `Enter`, insert a newline on `Shift+Enter`, and show a visible keyboard hint.
+  5. **Target-level coaching calibration**: `scoring-behavioral.ts` and `scoring-technical.ts` calibrate scoring and improvement advice strictly to the user's selected experience level (`Internship`, `New Grad / Entry-Level`, or `Experienced / Industry`), never comparing Intern/New Grad candidates to a "senior bar".
+  6. **Tighter Intern / New Grad coding problem scope**: `src/prompts/coding-problem.ts` caps Internship specs to ~20 to 30 min (1 core rule + <=1 edge condition) and New Grad specs to ~30 to 40 min (1 core rule + <=2 clear sub-rules).
+
+---
+
+## Phase 5: History, Accessibility/Mobile Polish, Cleanup & Public README (BUILT & VERIFIED)
 - **Built**:
-  - **Runtime original problem generation + server-side Pyodide verification** (`src/prompts/coding-problem.ts`, `src/lib/coding/server-pyodide.ts`, `src/lib/coding/vault.ts`, `src/app/api/coding/problem/route.ts`):
-    - Strictly restricted to `intake.round === "technical"` (returns HTTP 400 on API and blocks non-technical sessions in UI).
-    - Generates an original Python problem tailored to company, role, and level (never copied from LeetCode/HackerRank) alongside a reference solution, visible tests, hidden tests, and 3 tiered hints.
-    - Before returning any problem, verifies the reference solution against 100% of visible and hidden tests inside server-side Pyodide (with instruction-step infinite-loop protection), automatically regenerating up to 2 retries on any mismatch.
-    - Seals `hiddenTests`, unrevealed `hints`, and `referenceSolution` on the server via AES-256-GCM (`problemToken`). `referenceSolution` NEVER leaves the server; `hiddenTests` are only unsealed at Submit & Score time via `POST /api/coding/hidden-tests`.
-  - **Monaco Python Editor + Pyodide Web Worker** (`src/components/CodingInterviewView.tsx`, `src/app/session/[id]/coding/page.tsx`, `public/pyodide-worker.js`, `src/lib/pyodide/runner.ts`, `src/app/api/pyodide/[...asset]/route.ts`):
-    - Serves whitelisted Pyodide runtime assets locally from `node_modules/pyodide/` with `Content-Length` headers for real byte-level download progress on slow connections, plus clear error banner and **Retry Python** recovery if loading fails.
-    - Runs both **Run Examples** (visible tests) and **Submit & Score** (hidden tests) inside a module Web Worker with a hard 5-second timeout (`worker.terminate()`) so infinite loops never freeze the browser tab.
-    - Displays captured `stdout`, syntax/runtime/timeout errors, and per-test pass/fail results.
-  - **Interviewer Side Panel (Text + Voice)** (`src/prompts/coding-interviewer.ts`, `src/app/api/coding/chat/route.ts`):
-    - Reuses Phase 3's `VoiceProvider` (`createVoiceProvider()`) alongside text chat.
-    - Reads the user's latest editor code, Run Examples results, and revealed hints to ask clarifying and probing questions without giving away the solution.
-  - **Tiered Progressive Hints** (`src/app/api/coding/hint/route.ts`):
-    - Three progressive tiers (`Hint 1: Nudge`, `Hint 2: Approach`, `Hint 3: Near-Solution`), each recorded and visibly factored into technical rubric scoring.
-  - **Technical Rubric Scoring & Deterministic Empty/Starter Guard** (`src/lib/scoring/guards.ts`, `src/prompts/scoring-technical.ts`, `src/app/api/score/route.ts`, `src/components/FeedbackReportView.tsx`):
-    - Detects empty, untouched starter code, or trivial stubs (`pass`, `return None/0/[]`, comments/docstrings only) with no explanation and deterministically scores `1/4` on every criterion.
-    - Calibrates hidden-test pass rates, brute-force vs optimal complexity, and hint penalties in second person (`"you"`) with zero em dashes, and renders the per-test hidden results breakdown on `/session/[id]/feedback`.
+  - **Session History & Progress Over Time** (`src/app/history/page.tsx`, `src/components/HistoryView.tsx`, `src/lib/storage/sessions.ts`):
+    - Lists all locally saved sessions with intake metadata, brief/skip status, mode, hidden tests/hints summary, and quick links to Brief, Practice/Coding, and Feedback.
+    - Clean SVG **Score Progress Over Time** line chart and **Per-Criterion Average vs Latest** breakdown computed strictly from real graded sessions (excluding ungraded Sample Mode previews), filterable by round type.
+    - Individual session delete with inline confirmation, **Clear All** with explicit confirmation dialog, and JSON export.
+    - Added **History** link in `SiteHeader.tsx` and "View all history" link on `IntakeForm.tsx`.
+  - **Accessibility, Contrast & Mobile Polish**:
+    - Darkened `--ink-muted` (`#5c5c66`) and input placeholder (`#6b7280`) in `src/app/globals.css` for WCAG AA >= 4.5:1 contrast across all surfaces.
+    - Added `tabIndex={-1}` on `<main id="main-content">` for clean Skip-to-main-content focus management, responsive mobile header layout, and verified zero horizontal overflow at `375px` viewport width.
+  - **Removed Preview Debug Code**: Deleted `src/app/debug/hydration/page.tsx`, `src/app/api/debug/hydration-log/route.ts`, and `public/debug-external.js` so no diagnostic scaffolding ships.
+  - **Documentation**: Moved `MORNING_REPORT.md` to `docs/DEVLOG.md`, saved `docs/screenshot-coding.png`, and wrote public-ready `README.md` (no LICENSE file added).
 - **Verified**:
-  - `npx tsc --noEmit`, `npm run lint`, `npm run build` (`--webpack`), and zero-em-dash checks passed cleanly.
-  - **Server Pyodide retry verified live**: Attempt 1 failed `6/7` in server Pyodide -> automatically regenerated on Attempt 2 (`"Merchant Risk Window Flagging Engine"`, 3 visible + 6 hidden tests, 9/9 passed), with zero secret leakage (`referenceSolution`/`hiddenTests`/`progressiveHints` absent from client response).
-  - **Playwright Browser E2E verified**: non-technical block on API + UI, Pyodide load failure banner + Retry recovery, slow-connection progress bar (`8%` -> `Python Ready`), Monaco editor mount, 5-second infinite-loop worker termination + post-timeout recovery, `stdout` + per-test `FAIL` output, Tier 1 Hint reveal, live Interviewer text + voice turns, and full browser **Submit & Score** -> `/feedback` (`1.7/4.0`, zero page errors).
-  - **Live-Gemini 5-case Coding Scoring Eval (`gemini-3.5-flash`)**:
-    - 1) Correct optimal (5/5 hidden, 0 hints): `[3, 4, 4, 4, 3, 3]` -> **3.5/4**
-    - 2) Brute-force correct (5/5 hidden, 0 hints): `[2, 2, 4, 3, 3, 3]` -> **2.8/4**
-    - 3) Wrong solution (1/5 hidden, 0 hints): `[1, 1, 1, 1, 2, 1]` -> **1.2/4**
-    - 4) Empty starter code, no chat (0/5 hidden, 0 hints): `[1, 1, 1, 1, 1, 1]` -> **1.0/4** *(deterministic guard)*
-    - 5) Heavy hint use (5/5 hidden, 3/3 hints): `[2, 2, 4, 1, 4, 2]` -> **2.5/4**
-- **Stopped here**: Phase 5 (History, Polish & README) has NOT started.
+  - `npm run build` (`--webpack`), `npx tsc --noEmit`, `npm run lint`, and zero-em-dash grep passed cleanly.
+  - Live API + Playwright E2E verified: 404 on removed debug paths, direct factual spec answer, concise New Grad problem + contextual Hint 1, New Grad level calibration, pre-timeout `stdout` preservation, `Enter`/`Shift+Enter` across Coding Chat & Text Interview, History chart/criteria/filter/delete/clear-all, and `375px` mobile layout with zero horizontal overflow.

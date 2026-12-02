@@ -5,8 +5,8 @@
   --bg-surface: #ffffff;
   --bg-subtle: #f2f0eb;
   --ink-primary: #18181b;
-  --ink-secondary: #4b4b52;
-  --ink-muted: #71717a;
+  --ink-secondary: #43434a;
+  --ink-muted: #5c5c66;
   --border-hairline: #e5e2dc;
   --border-strong: #d4cfc6;
   --accent-primary: #0f5c52;
@@ -85,7 +85,7 @@ h4 {
 }
 
 .ib-input::placeholder {
-  color: #9ca3af;
+  color: #6b7280;
 }
 
 .ib-input:hover {

@@ -536,6 +536,19 @@ function ActiveCodingWorkspace({
           problemId: problem.id,
           problemToken: problem.problemToken,
           level,
+          problemTitle: problem.title,
+          problemStatement: problem.statement,
+          constraints: problem.constraints,
+          code,
+          starterCode: problem.starterCode,
+          lastVisibleResults:
+            visibleResults.length > 0 ? visibleResults : undefined,
+          lastError: runError || undefined,
+          lastStdout: stdout || undefined,
+          previousHints: hintsRevealed.map((h) => ({
+            level: h.level,
+            text: h.text,
+          })),
         }),
       });
       const data = await response.json().catch(() => null);
@@ -1771,37 +1784,57 @@ function ActiveCodingWorkspace({
                     e.preventDefault();
                     void sendChatMessage(chatDraft, "text");
                   }}
-                  className="flex flex-col sm:flex-row gap-2 border-t border-[var(--border-hairline)] pt-3"
+                  className="space-y-2 border-t border-[var(--border-hairline)] pt-3"
                 >
-                  <label htmlFor="coding-chat-input" className="sr-only">
-                    Explain your thinking to the interviewer
-                  </label>
-                  <textarea
-                    id="coding-chat-input"
-                    rows={2}
-                    placeholder="Explain your approach, ask a clarifying question, or discuss time/space complexity..."
-                    value={chatDraft}
-                    onChange={(e) => setChatDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                        e.preventDefault();
-                        void sendChatMessage(chatDraft, "text");
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <label htmlFor="coding-chat-input" className="sr-only">
+                      Explain your thinking to the interviewer
+                    </label>
+                    <textarea
+                      id="coding-chat-input"
+                      rows={2}
+                      placeholder="Explain your approach, ask a clarifying question, or discuss time/space complexity..."
+                      value={chatDraft}
+                      onChange={(e) => setChatDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === "Enter" &&
+                          !e.shiftKey &&
+                          !e.nativeEvent.isComposing
+                        ) {
+                          e.preventDefault();
+                          void sendChatMessage(chatDraft, "text");
+                        }
+                      }}
+                      disabled={isChatThinking || isSubmitting}
+                      className="ib-input resize-none flex-1 text-sm"
+                    />
+                    <button
+                      id="coding-chat-send"
+                      type="submit"
+                      disabled={
+                        !chatDraft.trim() || isChatThinking || isSubmitting
                       }
-                    }}
-                    disabled={isChatThinking || isSubmitting}
-                    className="ib-input resize-none flex-1 text-sm"
-                  />
-                  <button
-                    id="coding-chat-send"
-                    type="submit"
-                    disabled={
-                      !chatDraft.trim() || isChatThinking || isSubmitting
-                    }
-                    className="ib-btn-primary self-end shrink-0"
+                      className="ib-btn-primary self-end shrink-0"
+                    >
+                      <Send className="w-4 h-4" aria-hidden="true" />
+                      Send
+                    </button>
+                  </div>
+                  <p
+                    id="coding-chat-keyboard-hint"
+                    className="text-[11px] text-[var(--ink-muted)]"
                   >
-                    <Send className="w-4 h-4" aria-hidden="true" />
-                    Send
-                  </button>
+                    Press{" "}
+                    <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
+                      Enter
+                    </kbd>{" "}
+                    to send,{" "}
+                    <kbd className="font-mono px-1 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
+                      Shift+Enter
+                    </kbd>{" "}
+                    for a new line.
+                  </p>
                 </form>
               )}
             </section>

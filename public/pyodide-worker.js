@@ -39,14 +39,56 @@ def _ib_format_val(val):
     except Exception:
         return repr(val)
 
-def _ib_execute_tests(payload_json):
+class _IBStreamWriter:
+    def __init__(self, emit_fn, max_chars=20000, max_chunks=200):
+        self._buf = io.StringIO()
+        self._emit = emit_fn
+        self._chars = 0
+        self._chunks = 0
+        self._max_chars = max_chars
+        self._max_chunks = max_chunks
+        self._truncated = False
+
+    def write(self, s):
+        if not s:
+            return 0
+        text = str(s)
+        if self._chars < self._max_chars:
+            remaining = self._max_chars - self._chars
+            piece = text[:remaining]
+            self._buf.write(piece)
+            self._chars += len(piece)
+            if self._emit is not None and self._chunks < self._max_chunks:
+                self._chunks += 1
+                try:
+                    self._emit(piece)
+                except Exception:
+                    pass
+            if len(text) > remaining and not self._truncated:
+                self._truncated = True
+                note = "\\n... (stdout truncated)"
+                self._buf.write(note)
+                if self._emit is not None:
+                    try:
+                        self._emit(note)
+                    except Exception:
+                        pass
+        return len(text)
+
+    def flush(self):
+        pass
+
+    def getvalue(self):
+        return self._buf.getvalue()
+
+def _ib_execute_tests(payload_json, emit_stdout=None):
     payload = json.loads(payload_json)
     source = payload["code"]
     fn_name = payload["functionName"]
     tests = payload["tests"]
     is_hidden = bool(payload.get("hidden", False))
 
-    stdout_buf = io.StringIO()
+    stdout_buf = _IBStreamWriter(emit_stdout)
     stderr_buf = io.StringIO()
     old_stdout, old_stderr = sys.stdout, sys.stderr
     ns = {}
@@ -267,13 +309,20 @@ self.onmessage = async (event) => {
         tests,
         hidden: Boolean(hidden),
       });
+      const emitStdout = (chunk) => {
+        self.postMessage({ type: "stdout", runId, text: String(chunk || "") });
+      };
       py.globals.set("_ib_run_payload", payload);
+      py.globals.set("_ib_emit_stdout", emitStdout);
       let rawResult;
       try {
-        rawResult = await py.runPythonAsync("_ib_execute_tests(_ib_run_payload)");
+        rawResult = await py.runPythonAsync(
+          "_ib_execute_tests(_ib_run_payload, _ib_emit_stdout)"
+        );
       } finally {
         try {
           py.globals.delete("_ib_run_payload");
+          py.globals.delete("_ib_emit_stdout");
         } catch {
           // Ignore cleanup errors
         }

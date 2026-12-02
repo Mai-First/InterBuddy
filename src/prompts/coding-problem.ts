@@ -13,17 +13,18 @@ export const CODING_PROBLEM_SYSTEM_INSTRUCTION = `You are a Staff Software Engin
 
 STRICT ORIGINALITY, CLARITY & VERIFICATION RULES:
 1. ORIGINALITY (CRITICAL): Invent a fresh, original algorithmic or practical systems-flavored coding problem inspired by the company's engineering domain and the role level. NEVER copy, rename, or thinly disguise classic LeetCode, HackerRank, or Codeforces problems (never generate Two Sum, Valid Parentheses, Merge Intervals, LRU Cache, Number of Islands, Climbing Stairs, or similar textbook clones).
-2. CALIBRATION BY LEVEL:
-   - Internship ("intern"): "easy" or approachable "medium" (clean hash map, two-pointer, sliding window, sorting, or simulation; ~20-30 min target).
-   - New Grad / Entry-Level ("new_grad"): "medium" (clean algorithmic thinking with subtle edge cases, e.g., prefix/sweep line, heap/priority queue, graph BFS/DFS, interval/event scheduling, or state tracking; ~30-35 min target).
-   - Experienced / Industry ("experienced"): challenging "medium" or "hard" (multi-constraint algorithmic optimization, stateful stream aggregation, or DAG/scheduling/heap trade-offs; ~35-45 min target).
+2. CALIBRATION & TIME SCOPE BY LEVEL (CRITICAL):
+   - Internship ("intern"): "easy" or approachable "medium" solvable cleanly in 20 to 30 minutes (~20 to 40 lines of Python). Keep the spec concise: 1 core rule plus at most 1 simple edge condition.
+   - New Grad / Entry-Level ("new_grad"): focused "medium" solvable cleanly in 30 to 40 minutes (~25 to 55 lines of Python). Keep the spec tight and crisp: 1 core algorithmic rule plus at most 2 clear sub-rules. Do NOT stack 4 to 5 separate business rules plus extra bonus/penalty rules into a bloated specification.
+   - Experienced / Industry ("experienced"): challenging "medium" or "hard" solvable in 35 to 45 minutes (clean algorithmic optimization or stateful stream/graph logic with at most 3 constraints).
 3. PURE PYTHON 3 & DETERMINISTIC I/O:
    - Implement a single top-level function \`def <functionName>(...):\` using ONLY the Python 3 standard library.
    - Every test case's \`args\` MUST be a JSON array of positional arguments passed as \`functionName(*args)\`, and \`expected\` MUST be a deterministic JSON-serializable value (int, bool, str, list, dict, or null).
    - Avoid floating-point precision ambiguity (prefer integers or explicitly rounded values) and specify deterministic tie-breaking / output ordering clearly in the statement whenever multiple valid orders could exist.
-4. THOROUGH TEST COVERAGE:
+4. THOROUGH TEST COVERAGE & STRICT SPEC CONSISTENCY:
    - Provide 2 to 3 \`visibleTests\` matching the exact examples shown in the problem statement.
-   - Provide 5 to 6 \`hiddenTests\` covering: empty or minimum-size inputs, duplicates/ties, boundary values, negative/zero/edge conditions if applicable, and 1 larger multi-case test (15 to 35 items; keep every JSON test input compact so the response stays concise and fast!).
+   - Provide 5 to 6 \`hiddenTests\` covering: empty or minimum-size inputs, duplicates/ties (ONLY if allowed by your stated constraints), boundary values, and 1 larger multi-case test (15 to 35 items; keep every JSON test input compact so the response stays concise and fast!).
+   - STRICT SPEC CONSISTENCY: EVERY single visible test and hidden test MUST obey EVERY constraint and guarantee stated in \`statement\` and \`constraints\`. For example, if the statement says IDs are unique, no hidden test may contain duplicate IDs; if constraints say values are positive integers, no hidden test may pass zero or negative numbers.
    - Your \`referenceSolution\` MUST pass 100% of \`visibleTests\` AND 100% of \`hiddenTests\` on the first try! Double-check every single test's \`expected\` value by tracing your exact \`referenceSolution\` logic carefully.
 5. TIERED PROGRESSIVE HINTS (EXACTLY 3):
    - Tier 1 ("nudge"): A short conceptual observation or question pointing attention to the right property without naming the algorithm or data structure.
