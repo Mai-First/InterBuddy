@@ -1,0 +1,188 @@
+import type {
+  CodingTestResult,
+  InterviewIntake,
+  ResearchBrief,
+  TranscriptEntry,
+} from "@/lib/types/interview";
+import { LEVEL_LABELS, ROUND_LABELS } from "@/lib/types/interview";
+
+/**
+ * PROMPT FILE: Technical Rubric Scoring & Feedback (Phases 2 & 4)
+ *
+ * Evaluates technical mock interviews (both conversational technical rounds and
+ * live Python coding rounds) across 6 rubric criteria (1–4) with verbatim
+ * quotes from the candidate's transcript or code.
+ */
+
+export const TECHNICAL_CRITERIA = [
+  {
+    id: "problem_clarification",
+    name: "Problem Clarification",
+    description:
+      "Identifying constraints, edge cases, input/output expectations, and asking clarifying questions before jumping in.",
+  },
+  {
+    id: "approach",
+    name: "Approach",
+    description:
+      "Sound algorithmic/architectural reasoning, comparing trade-offs, and arriving at an appropriate strategy (weighing hints used).",
+  },
+  {
+    id: "correctness",
+    name: "Correctness",
+    description:
+      "Logical accuracy, edge-case handling, verification via dry runs/tests, and hidden test performance if coding.",
+  },
+  {
+    id: "complexity_analysis",
+    name: "Complexity Analysis",
+    description:
+      "Accurate time and space complexity reasoning and awareness of scaling bottlenecks.",
+  },
+  {
+    id: "code_quality",
+    name: "Code Quality",
+    description:
+      "Readability, clean naming, decomposition, idiomatic structure (or clear technical precision in non-coding technical discussions).",
+  },
+  {
+    id: "communication_while_coding",
+    name: "Communication While Coding",
+    description:
+      "Explaining thought process clearly, responding constructively to interviewer probes, and keeping the interviewer aligned.",
+  },
+] as const;
+
+export const SCORING_TECHNICAL_SYSTEM_INSTRUCTION = `You are a rigorous, fair Staff Engineer coaching a candidate after a technical mock interview.
+
+STRICT EVIDENCE & ANTI-HALLUCINATION RULES:
+1. Score each of the 6 criteria on an integer scale from 1 to 4:
+   - 1 = Needs significant work
+   - 2 = Developing
+   - 3 = Solid / Interview-ready
+   - 4 = Strong / Standout
+2. For EVERY criterion, provide "evidenceQuote": an EXACT short verbatim quote copied directly from the candidate's transcript OR their submitted Python code. NEVER fabricate quotes or claim they wrote code/explanations that are absent.
+3. If hints were used in Coding Mode, explicitly account for them in the Approach / Problem Clarification rationale (e.g., reaching a solution only after multiple hints caps Approach below a 4).
+4. If hidden test results are provided, factor exact pass/fail counts accurately into Correctness.
+5. Provide exactly 3 concrete, prioritized items in "topImprovements".
+6. For "strongerRewrite": pick the candidate's weakest explanation or technical answer from the transcript and rebuild a clearer, stronger version USING ONLY TECHNICAL IDEAS, CODE, AND EXPERIENCES THE CANDIDATE ACTUALLY MENTIONED.
+   - NEVER invent past projects, benchmarks, or complexity proofs they didn't bring up unless framed explicitly with [insert your complexity / edge-case check here].
+7. Return ONLY valid JSON matching the exact requested schema.`;
+
+export function buildTechnicalScoringPrompt(params: {
+  intake: InterviewIntake;
+  brief?: ResearchBrief;
+  transcript: TranscriptEntry[];
+  code?: string;
+  problemTitle?: string;
+  problemStatement?: string;
+  hintsRevealed?: Array<{ level: number; text: string }>;
+  visibleResults?: CodingTestResult[];
+  hiddenResults?: CodingTestResult[];
+}): string {
+  const {
+    intake,
+    brief,
+    transcript,
+    code,
+    problemTitle,
+    problemStatement,
+    hintsRevealed,
+    visibleResults,
+    hiddenResults,
+  } = params;
+
+  const formattedTranscript =
+    transcript.length > 0
+      ? transcript
+          .map((entry, idx) => {
+            const speaker =
+              entry.role === "interviewer" ? "INTERVIEWER" : "CANDIDATE";
+            const meta = entry.durationSeconds
+              ? ` (${entry.durationSeconds}s)`
+              : "";
+            return `[Turn ${idx + 1} | Q${entry.questionIndex + 1}${entry.isFollowUp ? " follow-up" : ""}] ${speaker}${meta}: ${entry.text}`;
+          })
+          .join("\n\n")
+      : "(No conversational transcript recorded — evaluate based on code, tests, and note the lack of verbal/written explanation under Communication While Coding.)";
+
+  const criteriaSpec = TECHNICAL_CRITERIA.map(
+    (c) => `- id: "${c.id}", name: "${c.name}" — ${c.description}`
+  ).join("\n");
+
+  const codingSection: string[] = [];
+  if (problemTitle) {
+    codingSection.push(`CODING PROBLEM: ${problemTitle}`);
+    if (problemStatement) {
+      codingSection.push(problemStatement.slice(0, 1500));
+    }
+  }
+  if (code !== undefined) {
+    codingSection.push(`CANDIDATE SUBMITTED PYTHON CODE:\n\`\`\`python\n${code}\n\`\`\``);
+  }
+  if (hintsRevealed && hintsRevealed.length > 0) {
+    codingSection.push(
+      `HINTS RECORDED (${hintsRevealed.length} used — MUST factor into score):\n${hintsRevealed.map((h) => `- Hint ${h.level}: ${h.text}`).join("\n")}`
+    );
+  } else if (code !== undefined) {
+    codingSection.push("HINTS RECORDED: 0 hints used.");
+  }
+  if (visibleResults && visibleResults.length > 0) {
+    const passed = visibleResults.filter((r) => r.passed).length;
+    codingSection.push(
+      `VISIBLE EXAMPLES PASSED: ${passed}/${visibleResults.length}`
+    );
+  }
+  if (hiddenResults && hiddenResults.length > 0) {
+    const passed = hiddenResults.filter((r) => r.passed).length;
+    codingSection.push(
+      `HIDDEN TEST CASES PASSED: ${passed}/${hiddenResults.length}\n${hiddenResults
+        .map(
+          (r) =>
+            `- [${r.passed ? "PASS" : "FAIL"}] ${r.description}${r.error ? ` (error: ${r.error})` : !r.passed ? ` (got ${r.actual}, expected ${r.expected})` : ""}`
+        )
+        .join("\n")}`
+    );
+  }
+
+  const briefValues =
+    brief && brief.whatInterviewersValue.length > 0
+      ? `Publicly reported technical evaluation signals for ${intake.company}:\n${brief.whatInterviewersValue.map((c) => `- ${c.claim}`).join("\n")}`
+      : "";
+
+  return `Score this technical mock interview for:
+- Company: ${intake.company}
+- Role: ${intake.roleTitle} (${LEVEL_LABELS[intake.level]})
+- Round: ${ROUND_LABELS[intake.round]}
+${briefValues ? `\n${briefValues}\n` : ""}
+RUBRIC CRITERIA (return ALL 6 in this exact order):
+${criteriaSpec}
+
+${codingSection.length > 0 ? `${codingSection.join("\n\n")}\n\n` : ""}INTERVIEW TRANSCRIPT:
+${formattedTranscript}
+
+Return a single JSON object with this exact shape:
+{
+  "summary": "2-3 sentence honest, constructive technical evaluation summary.",
+  "criteria": [
+    {
+      "id": "problem_clarification",
+      "name": "Problem Clarification",
+      "score": 3,
+      "rationale": "1-2 sentences explaining why this score was earned.",
+      "evidenceQuote": "Exact short verbatim quote from the candidate's transcript or submitted code"
+    }
+  ],
+  "topImprovements": [
+    "Specific technical improvement #1",
+    "Specific technical improvement #2",
+    "Specific technical improvement #3"
+  ],
+  "strongerRewrite": {
+    "questionPrompt": "The interviewer question or technical explanation prompt being improved",
+    "originalExcerpt": "Short verbatim excerpt of what the candidate said or wrote",
+    "improvedAnswer": "Rebuilt stronger explanation strictly using ONLY details/code the candidate actually provided, with [bracketed prompts] where key analysis was omitted",
+    "whyStronger": "1-2 sentences explaining why this version communicates stronger technical signal"
+  }
+}`;
+}
