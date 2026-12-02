@@ -186,3 +186,9 @@ interbuddy/
 ```
 
 See [docs/DEVLOG.md](docs/DEVLOG.md) for the full phase-by-phase engineering and verification log.
+
+---
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.

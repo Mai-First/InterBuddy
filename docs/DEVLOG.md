@@ -114,7 +114,7 @@ When viewing `http://localhost:3000` inside the Antigravity side-panel preview (
     - Darkened `--ink-muted` (`#5c5c66`) and input placeholder (`#6b7280`) in `src/app/globals.css` for WCAG AA >= 4.5:1 contrast across all surfaces.
     - Added `tabIndex={-1}` on `<main id="main-content">` for clean Skip-to-main-content focus management, responsive mobile header layout, and verified zero horizontal overflow at `375px` viewport width.
   - **Removed Preview Debug Code**: Deleted `src/app/debug/hydration/page.tsx`, `src/app/api/debug/hydration-log/route.ts`, and `public/debug-external.js` so no diagnostic scaffolding ships.
-  - **Documentation**: Moved `MORNING_REPORT.md` to `docs/DEVLOG.md`, saved `docs/screenshot-coding.png`, and wrote public-ready `README.md` (no LICENSE file added).
+  - **Documentation & License**: Moved `MORNING_REPORT.md` to `docs/DEVLOG.md`, saved `docs/screenshot-coding.png`, wrote public-ready `README.md`, and added the MIT `LICENSE` (`Copyright (c) 2026 Mai First`).
 - **Verified**:
   - `npm run build` (`--webpack`), `npx tsc --noEmit`, `npm run lint`, and zero-em-dash grep passed cleanly.
   - Live API + Playwright E2E verified: 404 on removed debug paths, direct factual spec answer, concise New Grad problem + contextual Hint 1, New Grad level calibration, pre-timeout `stdout` preservation, `Enter`/`Shift+Enter` across Coding Chat & Text Interview, History chart/criteria/filter/delete/clear-all, and `375px` mobile layout with zero horizontal overflow.
