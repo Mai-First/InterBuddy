@@ -3,8 +3,8 @@ import { z } from "zod";
 import {
   extractJsonString,
   GeminiServiceError,
+  generateContentWithFallback,
   getGeminiClient,
-  getGeminiModelName,
   mapGeminiError,
 } from "@/lib/gemini/client";
 import {
@@ -13,6 +13,7 @@ import {
 } from "@/lib/gemini/grounding";
 import { buildSampleResearchBrief } from "@/lib/sample/data";
 import { isSampleModeEnabled } from "@/lib/sample/mode";
+import { sanitizeAiOutput } from "@/lib/text/sanitize";
 import {
   IntakeSchema,
   LEVEL_LABELS,
@@ -87,13 +88,11 @@ export async function POST(request: Request) {
     }
 
     const ai = getGeminiClient();
-    const model = getGeminiModelName();
 
     // Pass 1: Grounded Google Search research (never scrapes sites directly)
     let searchResponse;
     try {
-      searchResponse = await ai.models.generateContent({
-        model,
+      const pass1 = await generateContentWithFallback(ai, "research", {
         contents: buildGroundedResearchPrompt(intake),
         config: {
           systemInstruction: RESEARCH_SYSTEM_INSTRUCTION,
@@ -101,6 +100,7 @@ export async function POST(request: Request) {
           temperature: 0.2,
         },
       });
+      searchResponse = pass1.response;
     } catch (searchError) {
       const mappedSearch = mapGeminiError(searchError);
       if (mappedSearch.code === "RATE_LIMITED") {
@@ -139,24 +139,27 @@ export async function POST(request: Request) {
         sources: [],
         searchQueries: grounding.searchQueries,
       };
-      return NextResponse.json({ brief: emptyBrief }, { status: 200 });
+      return NextResponse.json({ brief: sanitizeAiOutput(emptyBrief) }, { status: 200 });
     }
 
     // Pass 2: Structure verified findings into strict JSON mapped ONLY to verified source IDs
-    const structuredResponse = await ai.models.generateContent({
-      model,
-      contents: buildBriefStructuringPrompt({
-        intake,
-        researchText,
-        sources: grounding.sources,
-        attributedSegments: grounding.attributedSegments,
-      }),
-      config: {
-        systemInstruction: BRIEF_STRUCTURING_SYSTEM_INSTRUCTION,
-        responseMimeType: "application/json",
-        temperature: 0.1,
-      },
-    });
+    const { response: structuredResponse } = await generateContentWithFallback(
+      ai,
+      "research",
+      {
+        contents: buildBriefStructuringPrompt({
+          intake,
+          researchText,
+          sources: grounding.sources,
+          attributedSegments: grounding.attributedSegments,
+        }),
+        config: {
+          systemInstruction: BRIEF_STRUCTURING_SYSTEM_INSTRUCTION,
+          responseMimeType: "application/json",
+          temperature: 0.1,
+        },
+      }
+    );
 
     const rawJsonText = structuredResponse.text?.trim();
     if (!rawJsonText) {
@@ -190,7 +193,9 @@ export async function POST(request: Request) {
       });
     }
 
-    const brief = verifyAndAssembleBrief(validatedDraft.data, grounding);
+    const brief = sanitizeAiOutput(
+      verifyAndAssembleBrief(validatedDraft.data, grounding)
+    );
     return NextResponse.json({ brief }, { status: 200 });
   } catch (error) {
     const mapped = mapGeminiError(error);

@@ -38,7 +38,7 @@ export function MockInterviewPlanPanel({
   const [isGenerating, setIsGenerating] = useState(false);
   const [apiError, setApiError] = useState<ApiErrorPayload | null>(null);
   const [selectedMode, setSelectedMode] = useState<InterviewMode>(
-    session.selectedMode ?? (voiceEnabled ? "voice" : "text")
+    session.selectedMode ?? "text"
   );
   const [showQuestions, setShowQuestions] = useState(false);
 

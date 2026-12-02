@@ -13,10 +13,11 @@ export const INTERVIEW_PLAN_SYSTEM_INSTRUCTION = `You are a senior hiring manage
 DESIGN RULES:
 1. Generate between 4 and 6 tailored, realistic interview questions (default to 5 unless the round naturally calls for 4 or 6).
 2. Ground the interviewer persona (tone, pacing, probing style) and question themes in the provided Research Brief. If public sources were sparse, fall back to realistic industry standards for this role, level, and round without claiming they are company-proprietary.
-3. If the candidate provided a resume, include 1–2 questions that reference concrete projects or roles from their actual resume. Never invent resume items they didn't mention.
+3. If the candidate provided a resume, include 1 to 2 questions that reference concrete projects or roles from their actual resume. Never invent resume items they didn't mention.
 4. If the candidate provided focus areas, job description details, or things they're nervous about, weave targeted practice into the questions.
 5. Keep questions crisp, conversational, and speakable aloud (suitable for both text and voice interviews).
-6. Return ONLY valid JSON matching the requested schema.`;
+6. PUNCTUATION: Never use em dashes anywhere in your output. Use commas, periods, or colons instead.
+7. Return ONLY valid JSON matching the requested schema.`;
 
 export function buildInterviewPlanPrompt(params: {
   intake: InterviewIntake;

@@ -333,8 +333,8 @@ export function buildDeterministicFloorFeedback(params: {
     name: c.name,
     score: 1,
     rationale: isGibberish
-      ? `Scored 1/4 for ${c.name}: ${detection.explanation} No evaluable signal was provided.`
-      : `Scored 1/4 for ${c.name}: ${detection.explanation} Provide a full, structured answer with concrete actions and outcomes.`,
+      ? `You scored 1/4 for ${c.name}: ${detection.explanation} Try answering Question 1 with a real, concrete example.`
+      : `You scored 1/4 for ${c.name}: ${detection.explanation} Share a full, structured answer with your concrete actions and outcomes.`,
     evidenceQuote: detection.excerpt,
   }));
 
@@ -343,25 +343,25 @@ export function buildDeterministicFloorFeedback(params: {
     rubricType,
     overallScore: 1.0,
     summary: isGibberish
-      ? `Every criterion scored 1/4 because the submitted responses were non-language or keyboard-mash text. Retry the session with real spoken or written answers to receive meaningful coaching.`
-      : `Every criterion scored 1/4 because the submitted responses were empty or too brief to evaluate. Answer each prompt with concrete context, your personal actions, and the outcome.`,
+      ? `Every criterion scored 1/4 because your responses were non-language or keyboard-mash text. Retry the session with real spoken or written answers to receive meaningful coaching.`
+      : `Every criterion scored 1/4 because your responses were empty or too brief to evaluate. Answer each prompt with concrete context, your personal actions, and the outcome.`,
     criteria,
     topImprovements: [
       isGibberish
-        ? "Provide coherent, real sentences answering the interviewer's actual question instead of random characters."
+        ? "Give coherent, real sentences answering the interviewer's actual question instead of random characters."
         : "Give a complete response (roughly 60 to 120 seconds) instead of an empty or one-word reply.",
       rubricType === "technical"
-        ? "Clarify inputs, constraints, and edge cases first, then explain your approach and time/space complexity."
-        : "Structure behavioral answers using STAR: brief Situation and Task, detailed personal Actions ('I'), and a concrete Result.",
+        ? "Clarify inputs, constraints, and edge cases first, then walk through your approach and time/space complexity."
+        : "Structure your behavioral answers using STAR: brief Situation and Task, detailed personal Actions ('I'), and a concrete Result.",
       "Directly engage with the interviewer's follow-up questions using specific examples from your own work.",
     ],
     strongerRewrite: {
       questionPrompt: firstQuestion.slice(0, 240),
       originalExcerpt: detection.excerpt,
       improvedAnswer:
-        "No rewrite can be built from this session because no real experience or technical details were shared. Try answering again with: (1) [describe the specific project or situation], (2) [explain the exact action you personally took and any trade-off], and (3) [state the concrete outcome or what you learned].",
+        "No rewrite can be built from this session because you did not share a real experience or technical example yet. Try answering again with: (1) [describe the specific project or situation], (2) [explain the exact action you personally took and any trade-off], and (3) [state the concrete outcome or what you learned].",
       whyStronger:
-        "InterBuddy never invents fake experiences or metrics; once you share a real example, this section will restructure your own details into a stronger answer.",
+        "InterBuddy never invents fake experiences or metrics. Once you share a real example, this section will restructure your own details into a stronger answer.",
     },
     disclaimer: `This is a practice estimate based on public information, not how ${intake.company} actually scores.`,
     ...(hintsRevealedCount !== undefined

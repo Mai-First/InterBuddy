@@ -26,7 +26,10 @@ cp .env.example .env.local
 Edit `.env.local` and add your Google AI Studio key:
 ```env
 GEMINI_API_KEY=your_real_key_here
-GEMINI_MODEL=gemini-3.5-flash-lite
+# Optional override (leave unset for automatic task routing:
+# gemini-3.5-flash for research & scoring with 3.5-flash-lite 503 fallback,
+# gemini-3.5-flash-lite for fast interview turns & plans)
+# GEMINI_MODEL=gemini-3.5-flash
 ```
 *(Make sure `INTERBUDDY_SAMPLE_MODE` is NOT set.)*
 
@@ -44,10 +47,10 @@ INTERBUDDY_SAMPLE_MODE=1 npm start
 *(For active local development with hot reload, `npm run dev` also works.)*
 
 ### 5. Open in your browser
-Open `http://localhost:3000` in your regular browser and click through:
+Open `http://localhost:3000` in your regular browser (Chrome, Edge, or Safari for Voice Mode microphone support) and click through:
 1. Intake Form (`/`)
-2. Research Brief (or Skip Research notice) + Mock Interview Plan (`/session/<id>/brief`)
-3. Text Mock Interview with follow-ups & timer (`/session/<id>/interview`)
+2. Research Brief (or Skip Research notice) + Mock Interview Plan & Mode Selection (`/session/<id>/brief`)
+3. Text or Voice Mock Interview with follow-ups & timer (`/session/<id>/interview`)
 4. Rubric Scoring & Feedback Report (`/session/<id>/feedback`)
 
 All tunable Gemini prompts live in `src/prompts/`. Edits take effect on the next API request.
@@ -67,31 +70,39 @@ When viewing `http://localhost:3000` inside the Antigravity side-panel preview (
 
 ## Phase 1: Intake + Research Brief with Citations (APPROVED)
 - **Built**: Next.js 16 (App Router) + TypeScript + Tailwind v4 app in `/home/antigravity/interbuddy`; `.env.example`; server-only `@google/genai` client (`src/lib/gemini/client.ts`); Google Search grounding verifier and official/candidate classifier (`src/lib/gemini/grounding.ts`); standalone prompt file (`src/prompts/research-brief.ts`); `POST /api/research`; accessible Intake Form (`src/components/IntakeForm.tsx`) and Research Brief UI (`src/components/ResearchBriefView.tsx`) with verified links, source badges, coverage honesty banner, and persisted prep checklist.
-- **Verified**: Manually verified in the preview side panel (Internship/Behavioral selection, empty-submit validation alerts, filled-submit `GEMINI_API_KEY` error banner) plus `tsc --noEmit`, `npm run lint`, `npm run build` (`--webpack`), grounding unit test, and Playwright E2E checks.
-- **Decisions**: Used `/home/antigravity/interbuddy`, Tailwind CSS v4, Webpack bundler (`@tailwindcss/postcss`), `blob:`-only `History` guard in `layout.tsx` (strict no-op on normal `http:`/`https:` hosting), normalized non-slash `blob:` pathnames in `SiteHeader.tsx` + `suppressHydrationWarning` on `<html>` (fixing React `#418`), and a two-step server grounding pipeline.
-- **Known issues**: `/debug/hydration` kept temporarily as diagnostic evidence; will remove during Phase 5 polish.
+- **Verified**: Manually verified in the preview side panel and on Mac with billing enabled (live Google Search brief with 20 to 25 verified sources).
 
 ---
 
-## Phase 2: Text-Only Mock Interview + Scoring (BUILT & LIVE-GEMINI VERIFIED; AWAITING USER REVIEW BEFORE PHASE 3)
-- **Status**: Live Gemini evaluation and skip-research UX fixes complete; awaiting user review before starting Phase 3.
-- **Built & Fixed in this round**:
-  - **Default Gemini model updated to `gemini-3.5-flash-lite`** (`src/lib/gemini/client.ts`, `.env.example`): `gemini-2.5-flash` returned `404 NOT_FOUND` (deprecated for new keys) and `gemini-3.5-flash` hit `503 UNAVAILABLE` high-demand errors; `gemini-3.5-flash-lite` is fast (~0.5s/call) and reliable across plan, follow-up, and scoring routes.
-  - **Sample Mode ungraded fix** (`src/lib/sample/data.ts`, `FeedbackReportView.tsx`, `MockInterviewPlanPanel.tsx`): Sample feedback now sets `isSampleData: true` and renders `"SAMPLE, not graded"` with zero numeric `/4` scores, and sample follow-ups vary per question index and round type.
-  - **Deterministic scoring guards & calibration** (`src/lib/scoring/guards.ts`, `src/app/api/score/route.ts`, `src/prompts/scoring-behavioral.ts`, `src/prompts/scoring-technical.ts`): Empty, one-word/ultra-short, symbol-only, and keyboard-mash gibberish responses deterministically score `1/4` on every criterion with clear rationales; scoring temperature lowered to `0.05` with zero-leniency off-topic instructions.
-  - **Accurate Search grounding quota UX & honest skip-research fallback** (`src/app/api/research/route.ts`, `ErrorBanner.tsx`, `IntakeForm.tsx`, `ResearchBriefView.tsx`, `MockInterviewView.tsx`, `FeedbackReportView.tsx`):
-    - When Google Search grounding returns `RESOURCE_EXHAUSTED`/quota errors, the API returns `SEARCH_QUOTA_EXCEEDED` explaining that Google Search research is unavailable on the API key's current quota (billing or later reset), instead of `"wait ~30 seconds"`.
-    - `ErrorBanner` now auto-scrolls into view and receives keyboard focus (`tabIndex={-1}`) on failure.
-    - Added `"Skip research and practice anyway"` fallback going straight to the mock interview plan using only intake and personalization fields, with a persistent notice across Brief/Plan, Interview, and Feedback pages and zero ungrounded company claims.
+## Phase 2: Text-Only Mock Interview + Scoring (APPROVED)
+- **Verified & Approved**: Tested live on Mac (23-source Google brief, specific follow-ups every turn, sensible 1.7/4 mixed-session scoring) plus 5-case live behavioral eval and skip-research E2E verification.
+- **Post-approval polish added alongside Phase 3**:
+  - **Direct coaching voice**: Feedback prompts (`src/prompts/scoring-behavioral.ts`, `src/prompts/scoring-technical.ts`) and deterministic guards (`src/lib/scoring/guards.ts`) now address the user directly as `"you"` (never `"the candidate"`) and reference `"Question N"` or quote their own words (never `"Turn N"`).
+  - **Zero em dashes in AI outputs**: Added explicit no-em-dash rules to every prompt in `src/prompts/` plus server-side post-processing (`src/lib/text/sanitize.ts`) across `/api/research`, `/api/plan`, `/api/interview/turn`, and `/api/score`.
+  - **Task-based Gemini model routing with 503 fallback** (`src/lib/gemini/client.ts`):
+    - Research & Scoring default to `gemini-3.5-flash` with automatic fallback to `gemini-3.5-flash-lite` on HTTP 503 / overload errors.
+    - Interview Turns & Plans default to `gemini-3.5-flash-lite` for fast conversational latency (with fallback to `gemini-3.5-flash`).
+    - Setting `GEMINI_MODEL` in `.env.local` overrides everything.
+
+---
+
+## Phase 3: Voice Mode (BUILT & PLAYWRIGHT-VERIFIED; AWAITING HANDS-ON MIC REVIEW BEFORE PHASE 4)
+- **Status**: Built and automated-verified with stubbed Web Speech APIs + live Gemini API; awaiting Mai's hands-on real-mic review before starting Phase 4.
+- **Built**:
+  - **Swappable voice abstraction (`src/lib/voice/`)**:
+    - `src/lib/voice/types.ts`: Provider-agnostic `VoiceProvider` interface (`getCapabilities`, `getVoices`, `speak`, `stopSpeaking`, `startListening`, `stopListening`, `resetTranscript`, `onEvent`, `dispose`) designed for a single-point swap to Gemini Live API later (`src/lib/voice/index.ts`).
+    - `src/lib/voice/web-speech.ts`: `WebSpeechVoiceProvider` wrapping browser `SpeechSynthesis` and `SpeechRecognition` / `webkitSpeechRecognition`, with continuous pause recovery (never auto-submits on silence), interim + final transcript streaming, and explicit error mapping (`mic_denied`, `stt_unsupported`, `audio_capture`, `no_speech`, `network`).
+  - **Voice Mode UI** (`src/components/MockInterviewView.tsx`, enabled on `ResearchBriefView.tsx` / `MockInterviewPlanPanel.tsx`):
+    - Selectable **Voice Mode** card on the Brief/Plan screen plus in-room `Text / Voice` toggle.
+    - Spoken interviewer questions & 1 to 2 contextual follow-ups (using the exact same `/api/interview/turn` logic as text mode) with synchronized **Live Captions**, **Repeat Question**, **Mute/Unmute**, **Speech Speed** (`0.85x` to `1.25x`), **Voice selector**, and per-question timer.
+    - Microphone recording (`Start Speaking` / `Pause Mic` / `Clear`) with live interim + final transcript preview and an explicit **`I'm done answering`** submit button.
+    - Seamless **text fallback** surfaced automatically when microphone permission is denied or `SpeechRecognition` is unsupported (explicitly listing Chrome, Edge, and Safari support vs Firefox), plus an anytime `"Type answer instead"` toggle.
+    - Honest **Privacy note** explaining browser speech recognition may send microphone audio to the browser vendor.
 - **Verified**:
-  - `npx tsc --noEmit`, `npm run lint`, `npm run build` (`--webpack`), and zero-em-dash grep passed cleanly.
-  - **Live Gemini 5-case behavioral evaluation** (`gemini-3.5-flash-lite`, `sampleMode: false`):
-    - A) Strong STAR: `[4, 4, 4, 4, 4, 4]` (Overall `4.0/4`)
-    - B) Vague one-liner: `[1, 1, 1, 1, 1, 2]` (Overall `1.2/4`)
-    - C) Keyboard mash: `[1, 1, 1, 1, 1, 1]` (Overall `1.0/4`, deterministic guard)
-    - D) Off-topic: `[1, 1, 1, 1, 1, 1]` (Overall `1.0/4`, model zero-leniency)
-    - E) One-word (`"idk"`): `[1, 1, 1, 1, 1, 1]` (Overall `1.0/4`, deterministic guard)
-    - E2) Empty/blank: `[1, 1, 1, 1, 1, 1]` (Overall `1.0/4`, deterministic guard)
-    - Follow-ups differed per question and directly referenced each candidate answer.
-  - **Live skip-research E2E walkthrough**: Verified end to end with real Gemini API (Search quota banner focused & scrolled -> `"Skip research and practice anyway"` -> persistent notice, zero ungrounded brief sections -> live Plan -> live Interview follow-up -> live Scoring).
-- **Known issues**: Free-tier Gemini API keys do not include Google Search grounding quota (`429 RESOURCE_EXHAUSTED`), so full company research briefs require a billing-enabled key or quota reset; the skip-research fallback unblocks end-to-end interview practice immediately. Stopped here; Phase 3 has not started.
+  - `npx tsc --noEmit`, `npm run lint`, `npm run build` (`--webpack`), and zero-em-dash checks passed cleanly.
+  - **Live Research Brief re-verified** on paid tier (`gemini-3.5-flash`): 25 verified Google Search sources, zero em dashes.
+  - **Playwright Phase 3 E2E (stubbed Speech APIs + live Gemini)**:
+    - Happy path: Voice Mode selection -> spoken opening & live captions -> Repeat Question -> mic listening with interim + final transcript -> `"I'm done answering"` -> live follow-up spoken aloud -> live scoring (`3.3/4.0`, addressed to `"you"`, references `"Question 1"`, zero `"the candidate"`, zero `"Turn N"`, zero em dashes).
+    - Mic-denied fallback (`not-allowed`): fallback banner + automatic text composer completes live turn cleanly.
+    - Unsupported-browser fallback (`SpeechRecognition` undefined): banner names Chrome, Edge, and Safari + text composer completes live turn cleanly.
+- **Stopped here**: Phase 4 (Coding Mode) has NOT started.

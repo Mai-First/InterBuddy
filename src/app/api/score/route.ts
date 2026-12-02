@@ -3,8 +3,8 @@ import { z } from "zod";
 import {
   extractJsonString,
   GeminiServiceError,
+  generateContentWithFallback,
   getGeminiClient,
-  getGeminiModelName,
   mapGeminiError,
 } from "@/lib/gemini/client";
 import { buildSampleFeedback } from "@/lib/sample/data";
@@ -13,6 +13,7 @@ import {
   buildDeterministicFloorFeedback,
   detectDegenerateCandidateResponse,
 } from "@/lib/scoring/guards";
+import { sanitizeAiOutput } from "@/lib/text/sanitize";
 import {
   IntakeSchema,
   ResearchBriefSchema,
@@ -129,7 +130,6 @@ export async function POST(request: Request) {
     // Require Gemini API key configuration in live mode before running deterministic guards
     // so missing-key error handling stays consistent across every live API call.
     const ai = getGeminiClient();
-    const model = getGeminiModelName();
 
     // Deterministic server-side floor: empty, one-word, ultra-short, or non-language gibberish
     // always scores 1/4 on every criterion without relying on the LLM.
@@ -138,15 +138,17 @@ export async function POST(request: Request) {
       code: data.code,
     });
     if (degenerate) {
-      const floorFeedback = buildDeterministicFloorFeedback({
-        intake: data.intake,
-        rubricType: data.rubricType,
-        transcript: data.transcript,
-        detection: degenerate,
-        hintsRevealedCount: data.hintsRevealed?.length,
-        hiddenTestsPassed: hiddenPassed,
-        hiddenTestsTotal: hiddenTotal,
-      });
+      const floorFeedback = sanitizeAiOutput(
+        buildDeterministicFloorFeedback({
+          intake: data.intake,
+          rubricType: data.rubricType,
+          transcript: data.transcript,
+          detection: degenerate,
+          hintsRevealedCount: data.hintsRevealed?.length,
+          hiddenTestsPassed: hiddenPassed,
+          hiddenTestsTotal: hiddenTotal,
+        })
+      );
       return NextResponse.json({ feedback: floorFeedback }, { status: 200 });
     }
 
@@ -173,8 +175,7 @@ export async function POST(request: Request) {
           transcript: data.transcript,
         });
 
-    const response = await ai.models.generateContent({
-      model,
+    const { response } = await generateContentWithFallback(ai, "scoring", {
       contents: prompt,
       config: {
         systemInstruction,
@@ -229,7 +230,7 @@ export async function POST(request: Request) {
         (criteria.reduce((sum, c) => sum + c.score, 0) / criteria.length) * 10
       ) / 10;
 
-    const feedback: InterviewFeedback = {
+    const feedback: InterviewFeedback = sanitizeAiOutput({
       generatedAt: new Date().toISOString(),
       rubricType: data.rubricType,
       overallScore: averageScore,
@@ -244,7 +245,7 @@ export async function POST(request: Request) {
       ...(hiddenTotal !== undefined && hiddenTotal > 0
         ? { hiddenTestsPassed: hiddenPassed, hiddenTestsTotal: hiddenTotal }
         : {}),
-    };
+    });
 
     return NextResponse.json({ feedback }, { status: 200 });
   } catch (error) {

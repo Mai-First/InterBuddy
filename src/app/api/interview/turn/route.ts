@@ -3,12 +3,13 @@ import { z } from "zod";
 import {
   extractJsonString,
   GeminiServiceError,
+  generateContentWithFallback,
   getGeminiClient,
-  getGeminiModelName,
   mapGeminiError,
 } from "@/lib/gemini/client";
 import { buildSampleInterviewerTurn } from "@/lib/sample/data";
 import { isSampleModeEnabled } from "@/lib/sample/mode";
+import { stripEmDashes } from "@/lib/text/sanitize";
 import {
   IntakeSchema,
   MockInterviewPlanSchema,
@@ -78,10 +79,8 @@ export async function POST(request: Request) {
     }
 
     const ai = getGeminiClient();
-    const model = getGeminiModelName();
 
-    const response = await ai.models.generateContent({
-      model,
+    const { response } = await generateContentWithFallback(ai, "turn", {
       contents: buildInterviewerTurnPrompt({
         intake,
         plan,
@@ -148,7 +147,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         action,
-        message: validated.data.message.trim(),
+        message: stripEmDashes(validated.data.message.trim()),
         nextQuestionIndex,
         nextFollowUpCount,
       },

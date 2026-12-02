@@ -34,8 +34,107 @@ export class GeminiServiceError extends Error {
   }
 }
 
-export function getGeminiModelName(): string {
-  return process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+export type GeminiTask = "research" | "scoring" | "plan" | "turn";
+
+export const GEMINI_FLASH_MODEL = "gemini-3.5-flash";
+export const GEMINI_FLASH_LITE_MODEL = "gemini-3.5-flash-lite";
+
+export interface ModelRoutingPlan {
+  primary: string;
+  fallback?: string;
+}
+
+/**
+ * Returns primary and fallback models per task.
+ * - If GEMINI_MODEL is explicitly set in the environment, it overrides everything.
+ * - Otherwise:
+ *   - research & scoring -> gemini-3.5-flash (fallback: gemini-3.5-flash-lite on 503/overload)
+ *   - turn & plan -> gemini-3.5-flash-lite for lowest conversational latency (fallback: gemini-3.5-flash)
+ */
+export function getModelPlanForTask(task: GeminiTask): ModelRoutingPlan {
+  const override = process.env.GEMINI_MODEL?.trim();
+  if (override) {
+    return { primary: override };
+  }
+
+  if (task === "research" || task === "scoring") {
+    return {
+      primary: GEMINI_FLASH_MODEL,
+      fallback: GEMINI_FLASH_LITE_MODEL,
+    };
+  }
+
+  return {
+    primary: GEMINI_FLASH_LITE_MODEL,
+    fallback: GEMINI_FLASH_MODEL,
+  };
+}
+
+export function getGeminiModelName(task: GeminiTask = "turn"): string {
+  return getModelPlanForTask(task).primary;
+}
+
+export function isOverloadOrUnavailableError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  const statusMatch =
+    (typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      typeof (error as { status: unknown }).status === "number" &&
+      (error as { status: number }).status) ||
+    undefined;
+
+  const lower = message.toLowerCase();
+  return (
+    statusMatch === 503 ||
+    statusMatch === 504 ||
+    lower.includes("503") ||
+    lower.includes("unavailable") ||
+    lower.includes("high demand") ||
+    lower.includes("overloaded") ||
+    lower.includes("overload") ||
+    lower.includes("temporarily unavailable")
+  );
+}
+
+type GenerateContentParams = Omit<
+  Parameters<GoogleGenAI["models"]["generateContent"]>[0],
+  "model"
+>;
+
+/**
+ * Invokes Gemini `generateContent` using the task's primary model, falling back
+ * automatically to the secondary model on HTTP 503 / overload errors.
+ */
+export async function generateContentWithFallback(
+  ai: GoogleGenAI,
+  task: GeminiTask,
+  params: GenerateContentParams
+): Promise<{
+  response: Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>;
+  modelUsed: string;
+}> {
+  const plan = getModelPlanForTask(task);
+
+  try {
+    const response = await ai.models.generateContent({
+      ...params,
+      model: plan.primary,
+    });
+    return { response, modelUsed: plan.primary };
+  } catch (primaryError) {
+    if (plan.fallback && isOverloadOrUnavailableError(primaryError)) {
+      console.warn(
+        `[InterBuddy] ${plan.primary} overloaded/unavailable for task "${task}"; falling back to ${plan.fallback}.`
+      );
+      const response = await ai.models.generateContent({
+        ...params,
+        model: plan.fallback,
+      });
+      return { response, modelUsed: plan.fallback };
+    }
+    throw primaryError;
+  }
 }
 
 export function getGeminiClient(): GoogleGenAI {
@@ -89,17 +188,12 @@ export function mapGeminiError(error: unknown): GeminiServiceError {
     });
   }
 
-  if (
-    statusMatch === 503 ||
-    lower.includes("503") ||
-    lower.includes("high demand") ||
-    lower.includes("unavailable")
-  ) {
+  if (isOverloadOrUnavailableError(error)) {
     return new GeminiServiceError({
       code: "UPSTREAM_ERROR",
       status: 503,
       message:
-        "This Gemini model is temporarily experiencing high demand (HTTP 503). Please try again in a few seconds.",
+        "The Gemini model is temporarily experiencing high demand (HTTP 503). Please try again in a few seconds.",
       details: message,
     });
   }

@@ -3,12 +3,13 @@ import { z } from "zod";
 import {
   extractJsonString,
   GeminiServiceError,
+  generateContentWithFallback,
   getGeminiClient,
-  getGeminiModelName,
   mapGeminiError,
 } from "@/lib/gemini/client";
 import { buildSampleInterviewPlan } from "@/lib/sample/data";
 import { isSampleModeEnabled } from "@/lib/sample/mode";
+import { sanitizeAiOutput } from "@/lib/text/sanitize";
 import {
   IntakeSchema,
   InterviewerPersonaSchema,
@@ -63,10 +64,8 @@ export async function POST(request: Request) {
     }
 
     const ai = getGeminiClient();
-    const model = getGeminiModelName();
 
-    const response = await ai.models.generateContent({
-      model,
+    const { response } = await generateContentWithFallback(ai, "plan", {
       contents: buildInterviewPlanPrompt(parsed.data),
       config: {
         systemInstruction: INTERVIEW_PLAN_SYSTEM_INSTRUCTION,
@@ -102,12 +101,12 @@ export async function POST(request: Request) {
         code: "PARSE_ERROR",
         status: 502,
         message:
-          "Generated interview plan did not match the expected 4–6 question structure. Please try again.",
+          "Generated interview plan did not match the expected 4 to 6 question structure. Please try again.",
         details: validated.error.issues.map((i) => i.message).join("; "),
       });
     }
 
-    const plan: MockInterviewPlan = {
+    const plan: MockInterviewPlan = sanitizeAiOutput({
       generatedAt: new Date().toISOString(),
       persona: validated.data.persona,
       questions: validated.data.questions.map((q, idx) => ({
@@ -115,7 +114,7 @@ export async function POST(request: Request) {
         id: q.id || `q-${idx + 1}`,
         index: idx,
       })),
-    };
+    });
 
     return NextResponse.json({ plan }, { status: 200 });
   } catch (error) {
