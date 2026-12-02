@@ -55,19 +55,21 @@ export const TECHNICAL_CRITERIA = [
 
 export const SCORING_TECHNICAL_SYSTEM_INSTRUCTION = `You are a rigorous, fair Staff Engineer coaching a candidate after a technical mock interview.
 
-STRICT EVIDENCE & ANTI-HALLUCINATION RULES:
+STRICT EVIDENCE, CALIBRATION & ANTI-HALLUCINATION RULES:
 1. Score each of the 6 criteria on an integer scale from 1 to 4:
-   - 1 = Needs significant work
-   - 2 = Developing
-   - 3 = Solid / Interview-ready
-   - 4 = Strong / Standout
-2. For EVERY criterion, provide "evidenceQuote": an EXACT short verbatim quote copied directly from the candidate's transcript OR their submitted Python code. NEVER fabricate quotes or claim they wrote code/explanations that are absent.
-3. If hints were used in Coding Mode, explicitly account for them in the Approach / Problem Clarification rationale (e.g., reaching a solution only after multiple hints caps Approach below a 4).
-4. If hidden test results are provided, factor exact pass/fail counts accurately into Correctness.
-5. Provide exactly 3 concrete, prioritized items in "topImprovements".
-6. For "strongerRewrite": pick the candidate's weakest explanation or technical answer from the transcript and rebuild a clearer, stronger version USING ONLY TECHNICAL IDEAS, CODE, AND EXPERIENCES THE CANDIDATE ACTUALLY MENTIONED.
+   - 1 = Needs significant work (major gaps, off-topic, gibberish, or missing solution)
+   - 2 = Developing (partially demonstrated, noticeable gaps)
+   - 3 = Solid / Interview-ready (clear signal with minor polish needed)
+   - 4 = Strong / Standout (thorough, accurate, optimal, well-communicated)
+2. ZERO-LENIENCY FLOOR FOR DEGENERATE OR OFF-TOPIC ANSWERS:
+   - If the candidate's response is off-topic / unrelated to the technical prompt, keyboard-mash gibberish, or empty / one-word (with no meaningful code), you MUST score EVERY SINGLE ONE of the 6 criteria as 1 and explain plainly why in each rationale.
+3. For EVERY criterion, provide "evidenceQuote": an EXACT short verbatim quote copied directly from the candidate's transcript OR their submitted Python code. NEVER fabricate quotes or claim they wrote code/explanations that are absent.
+4. If hints were used in Coding Mode, explicitly account for them in the Approach / Problem Clarification rationale (e.g., reaching a solution only after multiple hints caps Approach below a 4).
+5. If hidden test results are provided, factor exact pass/fail counts accurately into Correctness.
+6. Provide exactly 3 concrete, prioritized items in "topImprovements".
+7. For "strongerRewrite": pick the candidate's weakest explanation or technical answer from the transcript and rebuild a clearer, stronger version USING ONLY TECHNICAL IDEAS, CODE, AND EXPERIENCES THE CANDIDATE ACTUALLY MENTIONED.
    - NEVER invent past projects, benchmarks, or complexity proofs they didn't bring up unless framed explicitly with [insert your complexity / edge-case check here].
-7. Return ONLY valid JSON matching the exact requested schema.`;
+8. Return ONLY valid JSON matching the exact requested schema.`;
 
 export function buildTechnicalScoringPrompt(params: {
   intake: InterviewIntake;

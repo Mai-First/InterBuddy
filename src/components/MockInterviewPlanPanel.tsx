@@ -137,8 +137,9 @@ export function MockInterviewPlanPanel({
             </h2>
           </div>
           <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
-            Tailor 4–6 realistic questions and an interviewer persona from this
-            brief{session.intake.resume ? " and your resume" : ""}.
+            {session.brief
+              ? `Tailor 4 to 6 realistic questions and an interviewer persona from this brief${session.intake.resume ? " and your resume" : ""}.`
+              : `Generate 4 to 6 general questions and an interviewer persona for this role and round${session.intake.resume ? " plus your resume" : ""} (no company research used).`}
           </p>
         </div>
 
@@ -429,7 +430,9 @@ export function MockInterviewPlanPanel({
                 onClick={() => router.push(`/session/${session.id}/feedback`)}
                 className="ib-btn-secondary"
               >
-                View Last Feedback ({session.feedback.overallScore.toFixed(1)}/4)
+                {session.feedback.isSampleData
+                  ? "View Last Sample Feedback (Not Graded)"
+                  : `View Last Feedback (${session.feedback.overallScore.toFixed(1)}/4)`}
               </button>
             )}
             <button

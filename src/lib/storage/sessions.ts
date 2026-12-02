@@ -118,7 +118,8 @@ export function getSession(id: string): InterviewSessionRecord | null {
 
 export function createSession(
   intake: InterviewIntake,
-  brief?: ResearchBrief
+  brief?: ResearchBrief,
+  options?: { researchSkipped?: boolean; researchSkippedReason?: string }
 ): InterviewSessionRecord {
   const now = new Date().toISOString();
   const record: InterviewSessionRecord = {
@@ -127,6 +128,12 @@ export function createSession(
     updatedAt: now,
     intake,
     brief,
+    ...(options?.researchSkipped
+      ? {
+          researchSkipped: true,
+          researchSkippedReason: options.researchSkippedReason,
+        }
+      : {}),
     checkedChecklistIds: [],
   };
   const existing = listSessions();

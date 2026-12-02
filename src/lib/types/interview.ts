@@ -186,6 +186,7 @@ export const InterviewFeedbackSchema = z.object({
   topImprovements: z.array(z.string().min(1)).min(1).max(3),
   strongerRewrite: WeakAnswerRewriteSchema,
   disclaimer: z.string().min(1),
+  isSampleData: z.boolean().optional(),
   hintsUsedCount: z.number().int().nonnegative().optional(),
   hiddenTestsPassed: z.number().int().nonnegative().optional(),
   hiddenTestsTotal: z.number().int().nonnegative().optional(),
@@ -257,6 +258,8 @@ export interface InterviewSessionRecord {
   completedAt?: string;
   intake: InterviewIntake;
   brief?: ResearchBrief;
+  researchSkipped?: boolean;
+  researchSkippedReason?: string;
   checkedChecklistIds: string[];
   plan?: MockInterviewPlan;
   selectedMode?: InterviewMode;
@@ -268,6 +271,7 @@ export interface InterviewSessionRecord {
 export interface ApiErrorPayload {
   code:
     | "MISSING_API_KEY"
+    | "SEARCH_QUOTA_EXCEEDED"
     | "RATE_LIMITED"
     | "VALIDATION_ERROR"
     | "UPSTREAM_ERROR"

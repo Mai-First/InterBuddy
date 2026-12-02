@@ -440,6 +440,19 @@ function ActiveTextInterviewRoom({
         </div>
       </div>
 
+      {!session.brief && (
+        <div
+          id="research-skipped-notice"
+          role="status"
+          className="rounded-xl border border-[var(--amber-border)] bg-[var(--amber-bg)] px-4 py-3 text-xs sm:text-sm text-[var(--amber-ink)]"
+        >
+          <strong className="font-semibold">No company research used:</strong>{" "}
+          Questions are general for this role and round (plus any intake details
+          you provided), not sourced from public {session.intake.company}{" "}
+          reports.
+        </div>
+      )}
+
       {apiError && (
         <ErrorBanner
           error={apiError}

@@ -26,7 +26,7 @@ cp .env.example .env.local
 Edit `.env.local` and add your Google AI Studio key:
 ```env
 GEMINI_API_KEY=your_real_key_here
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 *(Make sure `INTERBUDDY_SAMPLE_MODE` is NOT set.)*
 
@@ -46,7 +46,7 @@ INTERBUDDY_SAMPLE_MODE=1 npm start
 ### 5. Open in your browser
 Open `http://localhost:3000` in your regular browser and click through:
 1. Intake Form (`/`)
-2. Research Brief + Mock Interview Plan (`/session/<id>/brief`)
+2. Research Brief (or Skip Research notice) + Mock Interview Plan (`/session/<id>/brief`)
 3. Text Mock Interview with follow-ups & timer (`/session/<id>/interview`)
 4. Rubric Scoring & Feedback Report (`/session/<id>/feedback`)
 
@@ -73,21 +73,25 @@ When viewing `http://localhost:3000` inside the Antigravity side-panel preview (
 
 ---
 
-## Phase 2: Text-Only Mock Interview + Scoring (BUILT & AUTOMATED-VERIFIED; NEEDS MANUAL CLICK-THROUGH IN A NORMAL BROWSER)
-- **Status**: **Not yet approved** — manual testing in the Antigravity side panel could not get past Intake -> Brief due to the side-panel `blob:` navigation & per-load origin limitations above. **Needs a full manual click-through in a normal browser** before moving to Phase 3.
-- **Built**:
-  - Extended shared types and Zod schemas (`src/lib/types/interview.ts`) with `z.config({ jitless: true })` and `NAVIGATION_TIMEOUT` error code.
-  - Added 4 standalone tunable prompt files in `src/prompts/`: `interview-plan.ts`, `interviewer-turn.ts`, `scoring-behavioral.ts`, and `scoring-technical.ts`.
-  - Built 3 server-only API routes (`POST /api/plan`, `POST /api/interview/turn`, `POST /api/score`) plus `GET /api/mode`.
-  - Built UI components and routes: `MockInterviewPlanPanel.tsx` on `/session/[id]/brief`, `MockInterviewView.tsx` at `/session/[id]/interview`, `FeedbackReportView.tsx` at `/session/[id]/feedback`, and `SampleModeBanner.tsx`.
-  - Added opt-in Sample Data Mode (`INTERBUDDY_SAMPLE_MODE=1`, OFF by default): persistent **SAMPLE DATA MODE** banner on every page, sample-specific loading text (`"Loading sample interview brief (Sample Data Mode, no live search)..."` / `"Loading sample data..."`), `[SAMPLE DATA]` prefixed placeholders, and RFC 2606 `.example.invalid` fake URLs (zero real company claims or fake links to real sites).
-  - Added 15-second navigation timeout guard in `IntakeForm.tsx` showing a clear error banner with retry instead of spinning forever.
-  - Removed all em dashes from user-facing UI text.
+## Phase 2: Text-Only Mock Interview + Scoring (BUILT & LIVE-GEMINI VERIFIED; AWAITING USER REVIEW BEFORE PHASE 3)
+- **Status**: Live Gemini evaluation and skip-research UX fixes complete; awaiting user review before starting Phase 3.
+- **Built & Fixed in this round**:
+  - **Default Gemini model updated to `gemini-3.5-flash-lite`** (`src/lib/gemini/client.ts`, `.env.example`): `gemini-2.5-flash` returned `404 NOT_FOUND` (deprecated for new keys) and `gemini-3.5-flash` hit `503 UNAVAILABLE` high-demand errors; `gemini-3.5-flash-lite` is fast (~0.5s/call) and reliable across plan, follow-up, and scoring routes.
+  - **Sample Mode ungraded fix** (`src/lib/sample/data.ts`, `FeedbackReportView.tsx`, `MockInterviewPlanPanel.tsx`): Sample feedback now sets `isSampleData: true` and renders `"SAMPLE, not graded"` with zero numeric `/4` scores, and sample follow-ups vary per question index and round type.
+  - **Deterministic scoring guards & calibration** (`src/lib/scoring/guards.ts`, `src/app/api/score/route.ts`, `src/prompts/scoring-behavioral.ts`, `src/prompts/scoring-technical.ts`): Empty, one-word/ultra-short, symbol-only, and keyboard-mash gibberish responses deterministically score `1/4` on every criterion with clear rationales; scoring temperature lowered to `0.05` with zero-leniency off-topic instructions.
+  - **Accurate Search grounding quota UX & honest skip-research fallback** (`src/app/api/research/route.ts`, `ErrorBanner.tsx`, `IntakeForm.tsx`, `ResearchBriefView.tsx`, `MockInterviewView.tsx`, `FeedbackReportView.tsx`):
+    - When Google Search grounding returns `RESOURCE_EXHAUSTED`/quota errors, the API returns `SEARCH_QUOTA_EXCEEDED` explaining that Google Search research is unavailable on the API key's current quota (billing or later reset), instead of `"wait ~30 seconds"`.
+    - `ErrorBanner` now auto-scrolls into view and receives keyboard focus (`tabIndex={-1}`) on failure.
+    - Added `"Skip research and practice anyway"` fallback going straight to the mock interview plan using only intake and personalization fields, with a persistent notice across Brief/Plan, Interview, and Feedback pages and zero ungrounded company claims.
 - **Verified**:
-  - `npx tsc --noEmit`, `npm run lint`, and `npm run build` (`--webpack`) passed with zero errors and zero warnings.
-  - Default OFF mode verified (`INTERBUDDY_SAMPLE_MODE` unset): `GET /api/mode` returns `{"sampleMode":false}` and `POST /api/research` returns `503 MISSING_API_KEY`.
-  - Live `INTERBUDDY_SAMPLE_MODE=1` Playwright E2E walkthrough verified end to end on `http://localhost:3000` (zero route stubs): persistent banner on all 4 pages, sample-specific loading copy, 15s navigation-timeout error + retry guard, `[SAMPLE DATA]` brief with `.example.invalid` links, 4-question plan + persona, multi-turn text interview echoing candidate answers and advancing questions, 6-criterion feedback report quoting candidate answers + Top 3 improvements + grounded rewrite + mandatory disclaimer, zero page/console/`#418` errors.
-- **Decisions**:
-  - Auto-selects Technical rubric for `round === "technical"` and Behavioral rubric for other rounds.
-  - Preview server left running on port 3000 with `INTERBUDDY_SAMPLE_MODE=1`.
-- **Known issues**: Phase 2 still requires a full manual click-through in a normal browser due to the preview side-panel limitations documented above. Stopped here; Phase 3 has not started.
+  - `npx tsc --noEmit`, `npm run lint`, `npm run build` (`--webpack`), and zero-em-dash grep passed cleanly.
+  - **Live Gemini 5-case behavioral evaluation** (`gemini-3.5-flash-lite`, `sampleMode: false`):
+    - A) Strong STAR: `[4, 4, 4, 4, 4, 4]` (Overall `4.0/4`)
+    - B) Vague one-liner: `[1, 1, 1, 1, 1, 2]` (Overall `1.2/4`)
+    - C) Keyboard mash: `[1, 1, 1, 1, 1, 1]` (Overall `1.0/4`, deterministic guard)
+    - D) Off-topic: `[1, 1, 1, 1, 1, 1]` (Overall `1.0/4`, model zero-leniency)
+    - E) One-word (`"idk"`): `[1, 1, 1, 1, 1, 1]` (Overall `1.0/4`, deterministic guard)
+    - E2) Empty/blank: `[1, 1, 1, 1, 1, 1]` (Overall `1.0/4`, deterministic guard)
+    - Follow-ups differed per question and directly referenced each candidate answer.
+  - **Live skip-research E2E walkthrough**: Verified end to end with real Gemini API (Search quota banner focused & scrolled -> `"Skip research and practice anyway"` -> persistent notice, zero ungrounded brief sections -> live Plan -> live Interview follow-up -> live Scoring).
+- **Known issues**: Free-tier Gemini API keys do not include Google Search grounding quota (`429 RESOURCE_EXHAUSTED`), so full company research briefs require a billing-enabled key or quota reset; the skip-research fallback unblocks end-to-end interview practice immediately. Stopped here; Phase 3 has not started.

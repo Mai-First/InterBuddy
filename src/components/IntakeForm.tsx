@@ -217,6 +217,46 @@ export function IntakeForm() {
     }
   }
 
+  function handleSkipResearchAndPractice() {
+    setApiError(null);
+    setPendingBriefUrl(null);
+
+    const candidate = {
+      company,
+      roleTitle,
+      level,
+      round,
+      interviewDate,
+      jobDescription,
+      resume,
+      focusAreas,
+      nervousAbout,
+    };
+
+    const parsed = IntakeSchema.safeParse(candidate);
+    if (!parsed.success) {
+      const nextErrors: FieldErrors = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path[0];
+        if (key === "company" || key === "roleTitle" || key === "interviewDate") {
+          nextErrors[key] = issue.message;
+        }
+      }
+      setFieldErrors(nextErrors);
+      return;
+    }
+
+    setFieldErrors({});
+    const session = createSession(parsed.data, undefined, {
+      researchSkipped: true,
+      researchSkippedReason:
+        apiError?.code === "SEARCH_QUOTA_EXCEEDED"
+          ? "Google Search research was unavailable on this API key's current quota."
+          : "Public company research was skipped.",
+    });
+    navigateToBrief(`/session/${session.id}/brief`);
+  }
+
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void runResearch();
@@ -569,6 +609,18 @@ export function IntakeForm() {
               }
             }}
             retryDisabled={isSubmitting}
+            secondaryAction={
+              apiError.code === "SEARCH_QUOTA_EXCEEDED" ||
+              apiError.code === "RATE_LIMITED" ||
+              apiError.code === "UPSTREAM_ERROR"
+                ? {
+                    id: "skip-research-button",
+                    label: "Skip research and practice anyway",
+                    onClick: handleSkipResearchAndPractice,
+                    disabled: isSubmitting,
+                  }
+                : undefined
+            }
           />
         )}
 
@@ -598,24 +650,35 @@ export function IntakeForm() {
             )}
           </div>
 
-          <button
-            id="intake-submit-button"
-            type="submit"
-            disabled={isSubmitting}
-            className="ib-btn-primary shrink-0"
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                {sampleMode ? "Loading sample data..." : "Researching interview..."}
-              </>
-            ) : (
-              <>
-                Build Research Brief
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              id="intake-skip-research-link"
+              type="button"
+              onClick={handleSkipResearchAndPractice}
+              disabled={isSubmitting}
+              className="ib-btn-secondary"
+            >
+              Skip research
+            </button>
+            <button
+              id="intake-submit-button"
+              type="submit"
+              disabled={isSubmitting}
+              className="ib-btn-primary"
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  {sampleMode ? "Loading sample data..." : "Researching interview..."}
+                </>
+              ) : (
+                <>
+                  Build Research Brief
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </form>
 

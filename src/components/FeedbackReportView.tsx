@@ -131,20 +131,37 @@ export function FeedbackReportView({ sessionId }: FeedbackReportViewProps) {
 
           <div
             id="feedback-overall-score"
-            className="ib-card px-5 py-3.5 flex items-center gap-3 self-start md:self-auto"
+            className={`ib-card px-5 py-3.5 flex items-center gap-3 self-start md:self-auto ${
+              feedback.isSampleData
+                ? "border-[var(--amber-border)] bg-[var(--amber-bg)]/60"
+                : ""
+            }`}
           >
-            <Award className="w-6 h-6 text-[var(--accent-primary)]" aria-hidden="true" />
+            <Award
+              className={`w-6 h-6 ${
+                feedback.isSampleData
+                  ? "text-[var(--amber-ink)]"
+                  : "text-[var(--accent-primary)]"
+              }`}
+              aria-hidden="true"
+            />
             <div>
               <p className="text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
-                Overall Estimate
+                {feedback.isSampleData ? "Sample Preview" : "Overall Estimate"}
               </p>
-              <p className="text-2xl font-bold font-mono text-[var(--ink-primary)] leading-tight">
-                {feedback.overallScore.toFixed(1)}
-                <span className="text-sm font-normal text-[var(--ink-muted)]">
-                  {" "}
-                  / 4.0
-                </span>
-              </p>
+              {feedback.isSampleData ? (
+                <p className="text-base font-bold text-[var(--amber-ink)] leading-tight">
+                  SAMPLE, not graded
+                </p>
+              ) : (
+                <p className="text-2xl font-bold font-mono text-[var(--ink-primary)] leading-tight">
+                  {feedback.overallScore.toFixed(1)}
+                  <span className="text-sm font-normal text-[var(--ink-muted)]">
+                    {" "}
+                    / 4.0
+                  </span>
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -159,6 +176,20 @@ export function FeedbackReportView({ sessionId }: FeedbackReportViewProps) {
         <Info className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
         <p className="font-medium">{feedback.disclaimer}</p>
       </div>
+
+      {!session.brief && (
+        <div
+          id="research-skipped-notice"
+          role="status"
+          className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-subtle)] px-4 py-3 text-xs sm:text-sm text-[var(--ink-secondary)]"
+        >
+          <strong className="font-semibold text-[var(--ink-primary)]">
+            No company research was used in this session:
+          </strong>{" "}
+          Questions were general for this role and round (plus your intake
+          details) because public research was skipped or unavailable.
+        </div>
+      )}
 
       {/* Summary + Optional Coding Telemetry */}
       <section className="ib-card p-6 space-y-4">
@@ -199,7 +230,9 @@ export function FeedbackReportView({ sessionId }: FeedbackReportViewProps) {
           id="rubric-breakdown-heading"
           className="text-lg font-semibold text-[var(--ink-primary)]"
         >
-          Rubric Breakdown (1–4 Scale)
+          {feedback.isSampleData
+            ? "Rubric Breakdown (Sample Layout, Not Graded)"
+            : "Rubric Breakdown (1–4 Scale)"}
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -214,12 +247,18 @@ export function FeedbackReportView({ sessionId }: FeedbackReportViewProps) {
                   <h3 className="text-base font-semibold text-[var(--ink-primary)]">
                     {criterion.name}
                   </h3>
-                  <span
-                    className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full border shrink-0 ${scoreBadgeStyle(criterion.score)}`}
-                  >
-                    <span className="font-mono">{criterion.score}/4</span>
-                    <span>· {SCORE_LABELS[criterion.score] ?? ""}</span>
-                  </span>
+                  {feedback.isSampleData ? (
+                    <span className="inline-flex items-center text-xs font-semibold px-2.5 py-0.5 rounded-full border shrink-0 bg-[var(--amber-bg)] text-[var(--amber-ink)] border-[var(--amber-border)]">
+                      SAMPLE, not graded
+                    </span>
+                  ) : (
+                    <span
+                      className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full border shrink-0 ${scoreBadgeStyle(criterion.score)}`}
+                    >
+                      <span className="font-mono">{criterion.score}/4</span>
+                      <span>· {SCORE_LABELS[criterion.score] ?? ""}</span>
+                    </span>
+                  )}
                 </div>
 
                 {/* Visual 4-segment meter */}
@@ -231,9 +270,11 @@ export function FeedbackReportView({ sessionId }: FeedbackReportViewProps) {
                     <span
                       key={step}
                       className={`h-1.5 rounded-full ${
-                        step <= criterion.score
-                          ? "bg-[var(--accent-primary)]"
-                          : "bg-[var(--bg-subtle)]"
+                        feedback.isSampleData
+                          ? "bg-[var(--amber-border)]/60"
+                          : step <= criterion.score
+                            ? "bg-[var(--accent-primary)]"
+                            : "bg-[var(--bg-subtle)]"
                       }`}
                     />
                   ))}

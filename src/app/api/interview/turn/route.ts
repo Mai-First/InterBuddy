@@ -67,6 +67,7 @@ export async function POST(request: Request) {
     if (isSampleModeEnabled()) {
       return NextResponse.json(
         buildSampleInterviewerTurn({
+          intake,
           plan,
           transcript,
           currentQuestionIndex,

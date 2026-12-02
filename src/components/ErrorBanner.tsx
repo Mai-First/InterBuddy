@@ -1,44 +1,68 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { AlertCircle, KeyRound, RefreshCw, Timer } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  KeyRound,
+  RefreshCw,
+  SearchX,
+  Timer,
+} from "lucide-react";
 import type { ApiErrorPayload } from "@/lib/types/interview";
+
+interface SecondaryAction {
+  id: string;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}
 
 interface ErrorBannerProps {
   error: ApiErrorPayload;
   onRetry?: () => void;
   retryDisabled?: boolean;
+  secondaryAction?: SecondaryAction;
 }
 
 export function ErrorBanner({
   error,
   onRetry,
   retryDisabled,
+  secondaryAction,
 }: ErrorBannerProps) {
   const bannerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    bannerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const el = bannerRef.current;
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.focus({ preventScroll: true });
   }, [error]);
 
   const isMissingKey = error.code === "MISSING_API_KEY";
+  const isSearchQuota = error.code === "SEARCH_QUOTA_EXCEEDED";
   const isRateLimited = error.code === "RATE_LIMITED";
 
   const Icon = isMissingKey
     ? KeyRound
-    : isRateLimited
-      ? Timer
-      : AlertCircle;
+    : isSearchQuota
+      ? SearchX
+      : isRateLimited
+        ? Timer
+        : AlertCircle;
 
   const title = isMissingKey
     ? "Gemini API key required"
-    : isRateLimited
-      ? "Gemini API rate limit reached"
-      : error.code === "NAVIGATION_TIMEOUT"
-        ? "Navigation timed out"
-        : error.code === "VALIDATION_ERROR"
-          ? "Check your interview details"
-          : "Something went wrong";
+    : isSearchQuota
+      ? "Google Search research unavailable on current quota"
+      : isRateLimited
+        ? "Gemini API rate limit reached"
+        : error.code === "NAVIGATION_TIMEOUT"
+          ? "Navigation timed out"
+          : error.code === "VALIDATION_ERROR"
+            ? "Check your interview details"
+            : "Something went wrong";
 
   return (
     <div
@@ -46,20 +70,30 @@ export function ErrorBanner({
       id="api-error-banner"
       role="alert"
       aria-live="assertive"
-      className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 sm:p-5 text-[var(--danger-ink)]"
+      tabIndex={-1}
+      className="rounded-xl border-2 border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 sm:p-5 text-[var(--danger-ink)] shadow-sm focus:outline-none focus:ring-2 focus:ring-[var(--danger-ink)] focus:ring-offset-2"
     >
       <div className="flex items-start gap-3">
         <Icon className="w-5 h-5 mt-0.5 shrink-0" aria-hidden="true" />
-        <div className="flex-1 min-w-0 space-y-2">
+        <div className="flex-1 min-w-0 space-y-2.5">
           <h2 className="text-sm font-semibold">{title}</h2>
           <p className="text-sm leading-relaxed">{error.message}</p>
 
           {isMissingKey && (
             <p className="text-xs leading-relaxed opacity-90">
-              Copy <code className="font-mono px-1 py-0.5 rounded bg-white/70">.env.example</code>{" "}
-              to <code className="font-mono px-1 py-0.5 rounded bg-white/70">.env.local</code>,
-              set <code className="font-mono px-1 py-0.5 rounded bg-white/70">GEMINI_API_KEY</code>,
-              and restart the Next.js dev server. Keys remain strictly server-side.
+              Copy{" "}
+              <code className="font-mono px-1 py-0.5 rounded bg-white/70">
+                .env.example
+              </code>{" "}
+              to{" "}
+              <code className="font-mono px-1 py-0.5 rounded bg-white/70">
+                .env.local
+              </code>
+              , set{" "}
+              <code className="font-mono px-1 py-0.5 rounded bg-white/70">
+                GEMINI_API_KEY
+              </code>
+              , and restart the Next.js server. Keys remain strictly server-side.
             </p>
           )}
 
@@ -69,18 +103,33 @@ export function ErrorBanner({
             </p>
           )}
 
-          {onRetry && !isMissingKey && (
-            <div className="pt-1">
-              <button
-                type="button"
-                id="error-retry-button"
-                onClick={onRetry}
-                disabled={retryDisabled}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-white text-[var(--danger-ink)] border border-[var(--danger-border)] hover:bg-[#ffe4e6] transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                Try again
-              </button>
+          {(secondaryAction || (onRetry && !isMissingKey)) && (
+            <div className="pt-1 flex flex-wrap items-center gap-2.5">
+              {secondaryAction && (
+                <button
+                  type="button"
+                  id={secondaryAction.id}
+                  onClick={secondaryAction.onClick}
+                  disabled={secondaryAction.disabled}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-lg bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-primary-hover)] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {secondaryAction.label}
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              )}
+
+              {onRetry && !isMissingKey && (
+                <button
+                  type="button"
+                  id="error-retry-button"
+                  onClick={onRetry}
+                  disabled={retryDisabled}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-white text-[var(--danger-ink)] border border-[var(--danger-border)] hover:bg-[#ffe4e6] transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Try again
+                </button>
+              )}
             </div>
           )}
         </div>

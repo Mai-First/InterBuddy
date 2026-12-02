@@ -35,7 +35,7 @@ export class GeminiServiceError extends Error {
 }
 
 export function getGeminiModelName(): string {
-  return process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  return process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
 }
 
 export function getGeminiClient(): GoogleGenAI {
@@ -84,7 +84,22 @@ export function mapGeminiError(error: unknown): GeminiServiceError {
       status: 429,
       retryAfterSeconds: 30,
       message:
-        "The Gemini API rate limit was reached. Please wait a moment and try again.",
+        "The Gemini API rate limit or quota was reached. Check your API quota or try again shortly.",
+      details: message,
+    });
+  }
+
+  if (
+    statusMatch === 503 ||
+    lower.includes("503") ||
+    lower.includes("high demand") ||
+    lower.includes("unavailable")
+  ) {
+    return new GeminiServiceError({
+      code: "UPSTREAM_ERROR",
+      status: 503,
+      message:
+        "This Gemini model is temporarily experiencing high demand (HTTP 503). Please try again in a few seconds.",
       details: message,
     });
   }

@@ -90,15 +90,30 @@ export async function POST(request: Request) {
     const model = getGeminiModelName();
 
     // Pass 1: Grounded Google Search research (never scrapes sites directly)
-    const searchResponse = await ai.models.generateContent({
-      model,
-      contents: buildGroundedResearchPrompt(intake),
-      config: {
-        systemInstruction: RESEARCH_SYSTEM_INSTRUCTION,
-        tools: [{ googleSearch: {} }],
-        temperature: 0.2,
-      },
-    });
+    let searchResponse;
+    try {
+      searchResponse = await ai.models.generateContent({
+        model,
+        contents: buildGroundedResearchPrompt(intake),
+        config: {
+          systemInstruction: RESEARCH_SYSTEM_INSTRUCTION,
+          tools: [{ googleSearch: {} }],
+          temperature: 0.2,
+        },
+      });
+    } catch (searchError) {
+      const mappedSearch = mapGeminiError(searchError);
+      if (mappedSearch.code === "RATE_LIMITED") {
+        throw new GeminiServiceError({
+          code: "SEARCH_QUOTA_EXCEEDED",
+          status: 429,
+          message:
+            "Google Search research is unavailable on this API key's current quota. Building a cited Research Brief requires Google Search grounding quota (available with billing enabled on your Gemini API plan or after a quota reset). You can skip research below and still practice right away using your intake details.",
+          details: mappedSearch.details,
+        });
+      }
+      throw mappedSearch;
+    }
 
     const researchText = searchResponse.text?.trim() ?? "";
     const groundingMetadata =

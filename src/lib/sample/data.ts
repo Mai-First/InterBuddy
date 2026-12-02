@@ -221,7 +221,30 @@ export function buildSampleInterviewPlan(
   };
 }
 
+const SAMPLE_BEHAVIORAL_FOLLOWUPS = [
+  (snippet: string) =>
+    `[SAMPLE DATA] On the scoping detail you shared ("${snippet}"), what trade-off did you make first, and how did you align stakeholders around it?`,
+  (snippet: string) =>
+    `[SAMPLE DATA] Hearing "${snippet}", what concrete evidence or data helped resolve the disagreement, and what would you do differently next time?`,
+  (snippet: string) =>
+    `[SAMPLE DATA] Following up on "${snippet}", what permanent process or technical safeguard did you put in place so that issue would not recur?`,
+  (snippet: string) =>
+    `[SAMPLE DATA] Building on "${snippet}", what would you prioritize in your first 60 days to create measurable impact in this role?`,
+];
+
+const SAMPLE_TECHNICAL_FOLLOWUPS = [
+  (snippet: string) =>
+    `[SAMPLE DATA] Focusing on "${snippet}", what bottleneck or failure mode worried you most, and how did you validate your design under load?`,
+  (snippet: string) =>
+    `[SAMPLE DATA] Regarding "${snippet}", which metrics or logs would you inspect first to rule out downstream dependencies vs. application code?`,
+  (snippet: string) =>
+    `[SAMPLE DATA] You mentioned "${snippet}". How would your time and space complexity change if the input grew by 100x?`,
+  (snippet: string) =>
+    `[SAMPLE DATA] Thinking about "${snippet}", which subtle edge case would be hardest to catch with unit tests alone?`,
+];
+
 export function buildSampleInterviewerTurn(params: {
+  intake?: InterviewIntake;
   plan: MockInterviewPlan;
   transcript: TranscriptEntry[];
   currentQuestionIndex: number;
@@ -232,24 +255,34 @@ export function buildSampleInterviewerTurn(params: {
   nextQuestionIndex: number;
   nextFollowUpCount: number;
 } {
-  const { plan, transcript, currentQuestionIndex, followUpsAskedForCurrentQuestion } =
-    params;
+  const {
+    intake,
+    plan,
+    transcript,
+    currentQuestionIndex,
+    followUpsAskedForCurrentQuestion,
+  } = params;
 
   const lastCandidate = [...transcript]
     .reverse()
     .find((t) => t.role === "candidate");
-  const snippet = (lastCandidate?.text ?? "that approach")
+  const rawSnippet = (lastCandidate?.text ?? "that point")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 75);
+    .trim();
+  const snippet =
+    rawSnippet.length > 70 ? `${rawSnippet.slice(0, 67)}...` : rawSnippet;
 
   const isLastQuestion = currentQuestionIndex >= plan.questions.length - 1;
+  const isTechnical = intake?.round === "technical";
 
-  // Ask 1 follow-up per question, then advance cleanly to the next question (or wrap up).
   if (followUpsAskedForCurrentQuestion === 0) {
+    const templates = isTechnical
+      ? SAMPLE_TECHNICAL_FOLLOWUPS
+      : SAMPLE_BEHAVIORAL_FOLLOWUPS;
+    const template = templates[currentQuestionIndex % templates.length];
     return {
       action: "follow_up",
-      message: `[SAMPLE FOLLOW-UP] You mentioned "${snippet}${snippet.length >= 75 ? "..." : ""}". What specific trade-off did you weigh there, and what was the concrete outcome?`,
+      message: template(snippet),
       nextQuestionIndex: currentQuestionIndex,
       nextFollowUpCount: 1,
     };
@@ -259,7 +292,7 @@ export function buildSampleInterviewerTurn(params: {
     return {
       action: "complete",
       message:
-        "[SAMPLE DATA] Thanks for walking through all four sample questions! Click 'Score My Interview' below to inspect the sample rubric report.",
+        "[SAMPLE DATA] Thanks for walking through all four sample questions. Click 'Score My Interview' below to preview the ungraded sample feedback layout.",
       nextQuestionIndex: currentQuestionIndex,
       nextFollowUpCount: 0,
     };
@@ -267,9 +300,16 @@ export function buildSampleInterviewerTurn(params: {
 
   const nextIdx = currentQuestionIndex + 1;
   const nextQ = plan.questions[nextIdx];
+  const transitions = [
+    "Thanks for unpacking that trade-off.",
+    "Appreciate the context on how you navigated that.",
+    "Helpful walkthrough of what changed afterward.",
+  ];
+  const transition = transitions[currentQuestionIndex % transitions.length];
+
   return {
     action: "next_question",
-    message: `[SAMPLE DATA] Thanks for clarifying that detail. Let's move to Question ${nextIdx + 1}: ${nextQ.prompt}`,
+    message: `[SAMPLE DATA] ${transition} Let's move to Question ${nextIdx + 1}: ${nextQ.prompt}`,
     nextQuestionIndex: nextIdx,
     nextFollowUpCount: 0,
   };
@@ -308,20 +348,15 @@ export function buildSampleFeedback(params: {
 
   const baseCriteria =
     rubricType === "technical" ? TECHNICAL_CRITERIA : BEHAVIORAL_CRITERIA;
-  const sampleScores = [3, 3, 2, 3, 4, 2];
 
   const criteria = baseCriteria.map((c, idx) => ({
     id: c.id,
     name: c.name,
-    score: sampleScores[idx] ?? 3,
-    rationale: `[SAMPLE DATA] Placeholder evaluation for ${c.name}. In live mode, Gemini analyzes your full transcript against this criterion.`,
+    // Score is intentionally ignored in the UI when isSampleData is true ("SAMPLE, not graded").
+    score: 1,
+    rationale: `[SAMPLE DATA, NOT GRADED] Placeholder feedback card for ${c.name}. Sample mode does not evaluate answer quality; unset INTERBUDDY_SAMPLE_MODE and add GEMINI_API_KEY for real rubric scoring.`,
     evidenceQuote: pickQuote(idx),
   }));
-
-  const overallScore =
-    Math.round(
-      (criteria.reduce((sum, c) => sum + c.score, 0) / criteria.length) * 10
-    ) / 10;
 
   const firstInterviewerQ =
     transcript.find((t) => t.role === "interviewer")?.text ??
@@ -331,22 +366,23 @@ export function buildSampleFeedback(params: {
   return {
     generatedAt: new Date().toISOString(),
     rubricType,
-    overallScore,
-    summary: `[SAMPLE DATA] Placeholder coaching summary for your ${intake.company} (${intake.roleTitle}) practice session. Scores and feedback below are sample walkthrough data, not live Gemini scoring.`,
+    overallScore: 1,
+    isSampleData: true,
+    summary: `[SAMPLE DATA, NOT GRADED] Placeholder feedback layout for ${intake.company}: ${intake.roleTitle}. Sample mode does not grade your answers. Connect a real GEMINI_API_KEY in .env.local (with INTERBUDDY_SAMPLE_MODE unset) for genuine rubric scoring.`,
     criteria,
     topImprovements: [
-      "[SAMPLE DATA] Lead with the concrete outcome or decision in your first two sentences before diving into background context.",
-      "[SAMPLE DATA] Explicitly state one key trade-off or alternative you considered and why you ruled it out.",
-      "[SAMPLE DATA] Add a specific metric or observable result where you have one (never invented).",
+      "[SAMPLE DATA] Placeholder improvement 1: in live mode, Gemini lists prioritized improvements based on your actual answers.",
+      "[SAMPLE DATA] Placeholder improvement 2: live mode checks trade-offs, specificity, and role alignment.",
+      "[SAMPLE DATA] Placeholder improvement 3: live mode highlights concrete metrics or outcomes that were missing.",
     ],
     strongerRewrite: {
       questionPrompt: firstInterviewerQ.slice(0, 220),
       originalExcerpt: weakestExcerpt,
-      improvedAnswer: `[SAMPLE DATA REWRITE] Building strictly from what you said ("${weakestExcerpt}"), structure your response as: (1) Context in one sentence, (2) Your specific action and trade-off, and (3) Concrete outcome: [insert your actual measurable result here].`,
+      improvedAnswer: `[SAMPLE DATA, NOT GRADED] Placeholder rewrite preview quoting your input ("${weakestExcerpt}"). In live mode, Gemini rebuilds a weak answer strictly from facts you actually stated without inventing experiences.`,
       whyStronger:
-        "[SAMPLE DATA] Demonstrates how InterBuddy restructures your own stated details without inventing experiences or metrics.",
+        "[SAMPLE DATA] Placeholder explanation showing where InterBuddy highlights structural improvements in live mode.",
     },
-    disclaimer: `This is a practice estimate based on public information, not how ${intake.company} actually scores.`,
+    disclaimer: `SAMPLE DATA (NOT GRADED): This is placeholder walkthrough output, not a real score and not how ${intake.company} actually scores.`,
     ...(hintsRevealed !== undefined
       ? { hintsUsedCount: hintsRevealed.length }
       : {}),

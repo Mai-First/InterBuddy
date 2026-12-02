@@ -241,6 +241,8 @@ export function ResearchBriefView({ sessionId }: ResearchBriefViewProps) {
         updateSession(session.id, (prev) => ({
           ...prev,
           brief,
+          researchSkipped: false,
+          researchSkippedReason: undefined,
           checkedChecklistIds: [],
         }));
       }
@@ -263,28 +265,118 @@ export function ResearchBriefView({ sessionId }: ResearchBriefViewProps) {
     return (
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-16 text-center text-sm text-[var(--ink-muted)]">
         <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2" aria-hidden="true" />
-        Loading interview brief...
+        Loading interview session...
       </div>
     );
   }
 
-  if (!session || !session.brief) {
+  if (!session) {
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 py-16">
         <div className="ib-card p-8 text-center space-y-4">
           <h1 className="text-2xl font-bold text-[var(--ink-primary)]">
-            Interview brief not found
+            Interview session not found
           </h1>
           <p className="text-sm text-[var(--ink-secondary)]">
-            This session isn&apos;t stored in this browser&apos;s local storage (or
-            hasn&apos;t been researched yet). Start a fresh intake to generate a
-            verified brief.
+            This session isn&apos;t stored in this browser&apos;s local storage.
+            Start a fresh intake to begin.
           </p>
           <Link href="/" className="ib-btn-primary inline-flex">
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Back to intake
           </Link>
         </div>
+      </div>
+    );
+  }
+
+  if (!session.brief) {
+    const { intake } = session;
+    return (
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-8 sm:pt-12 pb-12 space-y-8">
+        <div className="space-y-4">
+          <Link
+            href="/"
+            id="brief-back-intake"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            New interview setup
+          </Link>
+
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                Direct Practice Mode (No Company Research)
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-bold text-[var(--ink-primary)] tracking-tight">
+                {intake.company}: {intake.roleTitle}
+              </h1>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ink-secondary)]">
+                <span>{LEVEL_LABELS[intake.level]}</span>
+                <span aria-hidden="true">&middot;</span>
+                <span>{ROUND_LABELS[intake.round]}</span>
+                <span aria-hidden="true">&middot;</span>
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs bg-[var(--bg-subtle)] px-2.5 py-0.5 rounded-full border border-[var(--border-hairline)]">
+                  <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                  {intake.interviewDate} ({getDaysUntil(intake.interviewDate)})
+                </span>
+              </div>
+            </div>
+
+            <button
+              id="brief-refresh-button"
+              type="button"
+              onClick={() => void handleRefreshResearch()}
+              disabled={isRefreshing}
+              className="ib-btn-secondary shrink-0 self-start md:self-auto"
+            >
+              {isRefreshing ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  {sampleMode ? "Loading sample data..." : "Searching..."}
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                  Try Research Brief
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {apiError && (
+          <ErrorBanner
+            error={apiError}
+            onRetry={() => void handleRefreshResearch()}
+            retryDisabled={isRefreshing}
+          />
+        )}
+
+        <div
+          id="research-skipped-notice"
+          role="status"
+          className="rounded-xl border border-[var(--amber-border)] bg-[var(--amber-bg)] p-4 sm:p-5 text-[var(--amber-ink)] flex items-start gap-3"
+        >
+          <Info className="w-5 h-5 mt-0.5 shrink-0" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold">
+              No company research available for this session
+            </p>
+            <p className="text-sm leading-relaxed">
+              {session.researchSkippedReason ||
+                "Public company research was skipped."}{" "}
+              No ungrounded brief or company-specific claims were generated. Your
+              mock interview questions below will be general for a{" "}
+              {LEVEL_LABELS[intake.level]} {intake.roleTitle}{" "}
+              {ROUND_LABELS[intake.round]} round, tailored to any job
+              description, resume, focus areas, or concerns you entered.
+            </p>
+          </div>
+        </div>
+
+        <MockInterviewPlanPanel session={session} />
       </div>
     );
   }

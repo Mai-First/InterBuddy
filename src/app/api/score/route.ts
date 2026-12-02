@@ -10,11 +10,14 @@ import {
 import { buildSampleFeedback } from "@/lib/sample/data";
 import { isSampleModeEnabled } from "@/lib/sample/mode";
 import {
+  buildDeterministicFloorFeedback,
+  detectDegenerateCandidateResponse,
+} from "@/lib/scoring/guards";
+import {
   IntakeSchema,
   ResearchBriefSchema,
   RUBRIC_TYPES,
   RubricCriterionScoreSchema,
-  TranscriptEntrySchema,
   WeakAnswerRewriteSchema,
   type ApiErrorPayload,
   type InterviewFeedback,
@@ -40,11 +43,23 @@ const CodingTestResultSchema = z.object({
   hidden: z.boolean().optional(),
 });
 
+// Allow empty/whitespace candidate text here so deterministic server guards can score it 1/4 cleanly.
+const ScoreTranscriptEntrySchema = z.object({
+  id: z.string().min(1),
+  role: z.enum(["interviewer", "candidate"]),
+  text: z.string(),
+  timestamp: z.string(),
+  questionIndex: z.number().int().nonnegative(),
+  isFollowUp: z.boolean().optional(),
+  durationSeconds: z.number().int().nonnegative().optional(),
+  inputMethod: z.enum(["text", "voice"]).optional(),
+});
+
 const ScoreRequestSchema = z.object({
   intake: IntakeSchema,
   brief: ResearchBriefSchema.optional(),
   rubricType: z.enum(RUBRIC_TYPES),
-  transcript: z.array(TranscriptEntrySchema),
+  transcript: z.array(ScoreTranscriptEntrySchema),
   code: z.string().optional(),
   problemTitle: z.string().optional(),
   problemStatement: z.string().optional(),
@@ -91,22 +106,10 @@ export async function POST(request: Request) {
     }
 
     const data = parsed.data;
-    const candidateTurns = data.transcript.filter(
-      (entry) => entry.role === "candidate"
-    );
-
-    if (candidateTurns.length === 0 && !data.code?.trim()) {
-      const payload: ApiErrorPayload = {
-        code: "VALIDATION_ERROR",
-        message:
-          "Answer at least one question (or write code) before generating feedback.",
-      };
-      return NextResponse.json(payload, { status: 400 });
-    }
+    const hiddenTotal = data.hiddenResults?.length;
+    const hiddenPassed = data.hiddenResults?.filter((r) => r.passed).length;
 
     if (isSampleModeEnabled()) {
-      const hiddenTotal = data.hiddenResults?.length;
-      const hiddenPassed = data.hiddenResults?.filter((r) => r.passed).length;
       return NextResponse.json(
         {
           feedback: buildSampleFeedback({
@@ -123,8 +126,29 @@ export async function POST(request: Request) {
       );
     }
 
+    // Require Gemini API key configuration in live mode before running deterministic guards
+    // so missing-key error handling stays consistent across every live API call.
     const ai = getGeminiClient();
     const model = getGeminiModelName();
+
+    // Deterministic server-side floor: empty, one-word, ultra-short, or non-language gibberish
+    // always scores 1/4 on every criterion without relying on the LLM.
+    const degenerate = detectDegenerateCandidateResponse({
+      transcript: data.transcript,
+      code: data.code,
+    });
+    if (degenerate) {
+      const floorFeedback = buildDeterministicFloorFeedback({
+        intake: data.intake,
+        rubricType: data.rubricType,
+        transcript: data.transcript,
+        detection: degenerate,
+        hintsRevealedCount: data.hintsRevealed?.length,
+        hiddenTestsPassed: hiddenPassed,
+        hiddenTestsTotal: hiddenTotal,
+      });
+      return NextResponse.json({ feedback: floorFeedback }, { status: 200 });
+    }
 
     const isTechnical = data.rubricType === "technical";
     const systemInstruction = isTechnical
@@ -155,7 +179,7 @@ export async function POST(request: Request) {
       config: {
         systemInstruction,
         responseMimeType: "application/json",
-        temperature: 0.2,
+        temperature: 0.05,
       },
     });
 
@@ -204,9 +228,6 @@ export async function POST(request: Request) {
       Math.round(
         (criteria.reduce((sum, c) => sum + c.score, 0) / criteria.length) * 10
       ) / 10;
-
-    const hiddenTotal = data.hiddenResults?.length;
-    const hiddenPassed = data.hiddenResults?.filter((r) => r.passed).length;
 
     const feedback: InterviewFeedback = {
       generatedAt: new Date().toISOString(),
