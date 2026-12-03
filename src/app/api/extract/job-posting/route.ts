@@ -5,62 +5,36 @@ import {
   getGeminiClient,
   mapGeminiError,
 } from "@/lib/gemini/client";
+import {
+  extractReadableTextFromHtml,
+  SafeFetchError,
+  safeFetchPublicPage,
+  validatePublicUrl,
+} from "@/lib/network/safe-fetch";
 import { enforceGeminiRateLimit } from "@/lib/rate-limit/gemini";
 import { isSampleModeEnabled } from "@/lib/sample/mode";
 import { stripEmDashes } from "@/lib/text/sanitize";
 import type { ApiErrorPayload } from "@/lib/types/interview";
 
+const MAX_PAGE_TEXT_FOR_LLM = 30000;
 const MAX_JD_CHARS = 15000;
+const MIN_MEANINGFUL_PAGE_CHARS = 300;
 const UNREADABLE_LINK_TOKEN = "[[UNREADABLE_JOB_LINK]]";
 
 const JobPostingLinkSchema = z.object({
   url: z.string().trim().min(1, "Please enter a job posting URL.").max(2048),
 });
 
-interface UrlMetadataEntry {
-  retrievedUrl?: string;
-  urlRetrievalStatus?: string;
-}
-
-function parseSafeHttpUrl(raw: string): URL | null {
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return null;
-    }
-    if (!parsed.hostname) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function looksLikeUnreadableRefusal(text: string): boolean {
-  const lower = text.toLowerCase();
-  if (lower.includes(UNREADABLE_LINK_TOKEN.toLowerCase())) return true;
-  if (text.trim().length < 60) return true;
-  const refusalPatterns = [
-    "i cannot access",
-    "i can't access",
-    "unable to access",
-    "unable to retrieve",
-    "could not access",
-    "cannot browse",
-    "sign in to view",
-    "log in to view",
-    "access denied",
-    "403 forbidden",
-    "404 not found",
-  ];
-  return (
-    text.trim().length < 320 &&
-    refusalPatterns.some((pat) => lower.includes(pat))
-  );
+function countAlphaNum(text: string): number {
+  const matches = text.match(/[a-zA-Z0-9]/g);
+  return matches ? matches.length : 0;
 }
 
 /**
- * Extracts job posting text from an http/https URL using Gemini's URL context tool
- * (never performs a raw server-side fetch, avoiding SSRF).
+ * Fetches a public job posting URL via an SSRF-hardened server-side fetch
+ * (strict http/https + ports 80/443 + DNS IP validation & pinning + manual
+ * redirect re-validation + 8s timeout + 2 MB limit), strips HTML to plain text,
+ * and asks Gemini (without any tools) to extract ONLY the job posting text.
  */
 export async function POST(request: Request) {
   try {
@@ -84,11 +58,16 @@ export async function POST(request: Request) {
       return NextResponse.json(payload, { status: 400 });
     }
 
-    const safeUrl = parseSafeHttpUrl(parsed.data.url);
-    if (!safeUrl) {
+    let safeUrl: URL;
+    try {
+      safeUrl = validatePublicUrl(parsed.data.url);
+    } catch (err) {
       const payload: ApiErrorPayload = {
         code: "VALIDATION_ERROR",
-        message: "Only http:// and https:// job posting links are supported.",
+        message:
+          err instanceof SafeFetchError
+            ? err.message
+            : "Only public http:// and https:// job posting links are supported.",
       };
       return NextResponse.json(payload, { status: 400 });
     }
@@ -106,36 +85,24 @@ export async function POST(request: Request) {
     const rateLimited = enforceGeminiRateLimit(request);
     if (rateLimited) return rateLimited;
 
-    const ai = getGeminiClient();
-    const { response } = await generateContentWithFallback(ai, "research", {
-      contents: `Read the job posting page at ${safeUrl.toString()} and extract ONLY the job posting text (role title, team/about the role, responsibilities, basic qualifications, preferred qualifications, and key skills).
-
-STRICT RULES:
-1. Extract ONLY text that is actually on that page. Do NOT invent, guess, or infer job details from memory if the page cannot be read.
-2. If the page is blocked, login-walled (such as LinkedIn, Workday, or private portals), returns an error, or does not contain a readable job description, output ONLY the exact token: ${UNREADABLE_LINK_TOKEN}
-3. Return clean plain text only (no markdown code fences, no preamble or commentary, and never use em dashes).`,
-      config: {
-        tools: [{ urlContext: {} }],
-        temperature: 0.1,
-      },
-    });
-
-    const candidate = response.candidates?.[0] as
-      | { urlContextMetadata?: { urlMetadata?: UrlMetadataEntry[] } }
-      | undefined;
-    const urlMeta = candidate?.urlContextMetadata?.urlMetadata;
-    const allFailed =
-      Array.isArray(urlMeta) &&
-      urlMeta.length > 0 &&
-      urlMeta.every(
-        (m) =>
-          m.urlRetrievalStatus &&
-          m.urlRetrievalStatus !== "URL_RETRIEVAL_STATUS_SUCCESS"
-      );
-
-    const raw = response.text?.trim() ?? "";
-
-    if (allFailed || looksLikeUnreadableRefusal(raw)) {
+    let fetched;
+    try {
+      fetched = await safeFetchPublicPage(safeUrl.toString());
+    } catch (fetchErr) {
+      if (fetchErr instanceof SafeFetchError) {
+        console.warn("[InterBuddy] Job posting fetch unreadable:", {
+          host: safeUrl.hostname,
+          code: fetchErr.code,
+          status: fetchErr.statusCode,
+          message: fetchErr.message,
+        });
+      } else {
+        console.error("[InterBuddy] Job posting fetch unexpected error:", {
+          host: safeUrl.hostname,
+          message:
+            fetchErr instanceof Error ? fetchErr.message : String(fetchErr),
+        });
+      }
       return NextResponse.json(
         {
           readable: false,
@@ -145,7 +112,72 @@ STRICT RULES:
       );
     }
 
-    const cleaned = stripEmDashes(raw).replace(/\r\n/g, "\n").trim();
+    const pageText = extractReadableTextFromHtml(
+      fetched.body,
+      fetched.contentType
+    );
+    const meaningfulChars = countAlphaNum(pageText);
+
+    if (meaningfulChars < MIN_MEANINGFUL_PAGE_CHARS) {
+      console.warn("[InterBuddy] Job posting page had insufficient readable text:", {
+        host: safeUrl.hostname,
+        status: fetched.statusCode,
+        meaningfulChars,
+        preview: pageText.slice(0, 100),
+      });
+      return NextResponse.json(
+        {
+          readable: false,
+          message: "Couldn't read that link, please paste the description text.",
+        },
+        { status: 200 }
+      );
+    }
+
+    const truncatedPageText = pageText.slice(0, MAX_PAGE_TEXT_FOR_LLM);
+    const ai = getGeminiClient();
+
+    const { response } = await generateContentWithFallback(ai, "coding_chat", {
+      contents: `Extract ONLY the job posting text from the webpage text below (role title, company/team overview, responsibilities, basic qualifications, preferred qualifications, skills, and location/compensation if present).
+
+STRICT RULES:
+1. Extract ONLY details explicitly present in the webpage text below. NEVER invent, guess, or add details not in the text.
+2. If the text below is NOT a real job posting (for example, a login wall, 404/not-found page, bot check, or generic careers homepage without a specific job description), respond with ONLY the exact token: ${UNREADABLE_LINK_TOKEN}
+3. Output clean plain text only (no markdown code fences, no preamble or commentary, and never use em dashes).
+
+WEBPAGE TEXT (from ${fetched.finalUrl}):
+${truncatedPageText}`,
+      config: {
+        temperature: 0.1,
+      },
+    });
+
+    const raw = response.text?.trim() ?? "";
+
+    if (
+      !raw ||
+      raw.includes(UNREADABLE_LINK_TOKEN) ||
+      countAlphaNum(raw) < 60
+    ) {
+      console.warn("[InterBuddy] Job posting extraction marked unreadable:", {
+        host: safeUrl.hostname,
+        fetchStatus: fetched.statusCode,
+        meaningfulChars,
+        modelPreview: raw.slice(0, 100),
+      });
+      return NextResponse.json(
+        {
+          readable: false,
+          message: "Couldn't read that link, please paste the description text.",
+        },
+        { status: 200 }
+      );
+    }
+
+    const cleaned = stripEmDashes(raw)
+      .replace(/\r\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
     const truncated = cleaned.length > MAX_JD_CHARS;
     const text = truncated ? cleaned.slice(0, MAX_JD_CHARS) : cleaned;
 
@@ -159,6 +191,11 @@ STRICT RULES:
     );
   } catch (error) {
     const mapped = mapGeminiError(error);
+    console.error("[InterBuddy] /api/extract/job-posting error:", {
+      status: mapped.status,
+      code: mapped.code,
+      message: error instanceof Error ? error.message : String(error),
+    });
     if (mapped.code === "DEMO_RATE_LIMIT" || mapped.code === "MISSING_API_KEY") {
       return NextResponse.json(mapped.toPayload(), { status: mapped.status });
     }

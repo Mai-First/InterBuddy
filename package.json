@@ -12,6 +12,7 @@
   "dependencies": {
     "@google/genai": "^3.6.1",
     "@monaco-editor/react": "^4.7.0",
+    "cheerio": "^1.2.0",
     "lucide-react": "^1.85.0",
     "mammoth": "^1.13.0",
     "next": "16.4.6",

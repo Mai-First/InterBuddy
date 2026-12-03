@@ -1009,14 +1009,16 @@ export function IntakeForm() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              id="intake-skip-research-link"
-              type="button"
-              onClick={handleSkipResearchAndPractice}
-              className="ib-btn-secondary"
-            >
-              Skip research
-            </button>
+            {!(isSubmitting && !sampleMode) && (
+              <button
+                id="intake-skip-research-link"
+                type="button"
+                onClick={handleSkipResearchAndPractice}
+                className="ib-btn-secondary"
+              >
+                Skip research
+              </button>
+            )}
             <button
               id="intake-submit-button"
               type="submit"

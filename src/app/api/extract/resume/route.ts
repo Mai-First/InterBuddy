@@ -11,8 +11,61 @@ import { stripEmDashes } from "@/lib/text/sanitize";
 import type { ApiErrorPayload } from "@/lib/types/interview";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_UPLOAD_REQUEST_BYTES = 6 * 1024 * 1024; // 6 MB including multipart overhead
 const MAX_RESUME_CHARS = 15000;
 const UNREADABLE_PDF_TOKEN = "[[UNREADABLE_OR_EMPTY_PDF]]";
+
+const SECTION_HEADING_RE =
+  /^(?:summary|profile|objective|education|experience|work experience|professional experience|relevant experience|projects|selected projects|technical skills|skills|core competencies|certifications|awards|honors|publications|leadership|activities|extracurriculars|volunteer|languages|interests)\b[:\s]*$/i;
+
+function isLikelySectionHeading(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.length > 52) return false;
+  if (SECTION_HEADING_RE.test(trimmed)) return true;
+  // Short ALL-CAPS headings (e.g. "WORK EXPERIENCE", "TECHNICAL SKILLS")
+  if (
+    trimmed.length >= 4 &&
+    trimmed.length <= 36 &&
+    /^[A-Z][A-Z0-9\s&/,-]+$/.test(trimmed) &&
+    /[A-Z]{3}/.test(trimmed)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * mammoth.extractRawText separates every DOCX paragraph with `\n\n`, leaving a blank
+ * line between every bullet/line. Collapse paragraph breaks to single newlines while
+ * preserving one blank line before section headings or explicit multi-blank gaps.
+ */
+function normalizeDocxText(raw: string): string {
+  const normalized = raw.replace(/\r\n/g, "\n").trim();
+  if (!normalized) return "";
+
+  const rawLines = normalized.split("\n");
+  const out: string[] = [];
+  let consecutiveBlanks = 0;
+
+  for (const rawLine of rawLines) {
+    const line = rawLine.replace(/[ \t]+/g, " ").trim();
+    if (!line) {
+      consecutiveBlanks += 1;
+      continue;
+    }
+
+    const hadExplicitGap = consecutiveBlanks >= 2;
+    const isHeading = isLikelySectionHeading(line);
+
+    if (out.length > 0 && (hadExplicitGap || isHeading)) {
+      out.push("");
+    }
+    out.push(line);
+    consecutiveBlanks = 0;
+  }
+
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
 
 type SupportedKind = "pdf" | "docx" | "txt";
 
@@ -47,6 +100,19 @@ function countAlphaNum(text: string): number {
  */
 export async function POST(request: Request) {
   try {
+    // Reject oversized requests upfront via Content-Length before buffering formData() into memory.
+    const contentLengthHeader = request.headers.get("content-length");
+    if (contentLengthHeader) {
+      const declaredBytes = Number.parseInt(contentLengthHeader, 10);
+      if (Number.isFinite(declaredBytes) && declaredBytes > MAX_UPLOAD_REQUEST_BYTES) {
+        const payload: ApiErrorPayload = {
+          code: "VALIDATION_ERROR",
+          message: "Resume file is too large. Please upload a file up to 5 MB.",
+        };
+        return NextResponse.json(payload, { status: 413 });
+      }
+    }
+
     let formData: FormData;
     try {
       formData = await request.formData();
@@ -108,7 +174,7 @@ export async function POST(request: Request) {
     } else if (kind === "docx") {
       try {
         const result = await mammoth.extractRawText({ buffer });
-        extracted = result.value.trim();
+        extracted = normalizeDocxText(result.value);
       } catch {
         const payload: ApiErrorPayload = {
           code: "VALIDATION_ERROR",
