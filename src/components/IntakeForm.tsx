@@ -6,14 +6,21 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Calendar,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   FileText,
+  Link2,
   Loader2,
   Search,
+  Upload,
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
+import {
+  EstimatedProgressCard,
+  type ProgressStep,
+} from "@/components/EstimatedProgressCard";
 import { useSampleMode } from "@/lib/sample/use-sample-mode";
 import {
   createSession,
@@ -52,6 +59,14 @@ interface FieldErrors {
 }
 
 const NAVIGATION_TIMEOUT_MS = 15000;
+const MAX_RESUME_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+const RESEARCH_PROGRESS_STEPS: ProgressStep[] = [
+  { label: "Searching sources", afterSeconds: 0 },
+  { label: "Reading candidate reports", afterSeconds: 20 },
+  { label: "Verifying citations", afterSeconds: 50 },
+  { label: "Writing your brief", afterSeconds: 80 },
+];
 
 export function IntakeForm() {
   const router = useRouter();
@@ -74,7 +89,20 @@ export function IntakeForm() {
 
   const [showOptional, setShowOptional] = useState(false);
   const [jobDescription, setJobDescription] = useState("");
+  const [jobPostingUrl, setJobPostingUrl] = useState("");
+  const [isFetchingJobUrl, setIsFetchingJobUrl] = useState(false);
+  const [jobUrlNotice, setJobUrlNotice] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+
   const [resume, setResume] = useState("");
+  const [isExtractingResume, setIsExtractingResume] = useState(false);
+  const [resumeUploadNotice, setResumeUploadNotice] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+
   const [focusAreas, setFocusAreas] = useState("");
   const [nervousAbout, setNervousAbout] = useState("");
 
@@ -84,12 +112,15 @@ export function IntakeForm() {
   const [pendingBriefUrl, setPendingBriefUrl] = useState<string | null>(null);
 
   const navTimerRef = useRef<number | null>(null);
+  const researchAbortRef = useRef<AbortController | null>(null);
+  const resumeFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     return () => {
       if (navTimerRef.current !== null) {
         window.clearTimeout(navTimerRef.current);
       }
+      researchAbortRef.current?.abort();
     };
   }, []);
 
@@ -141,6 +172,170 @@ export function IntakeForm() {
     }
   }
 
+  async function handleResumeFileChange(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setResumeUploadNotice(null);
+
+    if (file.size === 0) {
+      setResumeUploadNotice({
+        kind: "error",
+        text: "That file is empty. Please choose a PDF, DOCX, or TXT resume.",
+      });
+      return;
+    }
+
+    if (file.size > MAX_RESUME_FILE_BYTES) {
+      setResumeUploadNotice({
+        kind: "error",
+        text: "Resume file is too large (max 5 MB). Please choose a smaller file or paste your text.",
+      });
+      return;
+    }
+
+    const lowerName = file.name.toLowerCase();
+    if (
+      !lowerName.endsWith(".pdf") &&
+      !lowerName.endsWith(".docx") &&
+      !lowerName.endsWith(".txt")
+    ) {
+      setResumeUploadNotice({
+        kind: "error",
+        text: "Unsupported file format. Please upload a PDF, DOCX, or TXT file.",
+      });
+      return;
+    }
+
+    setIsExtractingResume(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const response = await fetch("/api/extract/resume", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        const msg =
+          data &&
+          typeof data === "object" &&
+          "message" in data &&
+          typeof (data as { message?: unknown }).message === "string"
+            ? (data as { message: string }).message
+            : "Could not extract text from that resume. Please paste your resume text instead.";
+        setResumeUploadNotice({ kind: "error", text: msg });
+        return;
+      }
+
+      const extractedText = (data as { text?: string })?.text ?? "";
+      const truncated = Boolean((data as { truncated?: boolean })?.truncated);
+      setResume(extractedText);
+      setResumeUploadNotice({
+        kind: "success",
+        text: truncated
+          ? `Extracted text from ${file.name} (trimmed to 15,000 characters). Review and edit below.`
+          : `Extracted text from ${file.name}. Review and edit below before starting.`,
+      });
+    } catch {
+      setResumeUploadNotice({
+        kind: "error",
+        text: "Network error while reading that file. Please try again or paste your resume text.",
+      });
+    } finally {
+      setIsExtractingResume(false);
+    }
+  }
+
+  async function handleFetchJobPostingUrl() {
+    const rawUrl = jobPostingUrl.trim();
+    setJobUrlNotice(null);
+    if (!rawUrl) {
+      setJobUrlNotice({
+        kind: "error",
+        text: "Paste an http:// or https:// job posting link first.",
+      });
+      return;
+    }
+
+    try {
+      const parsedUrl = new URL(rawUrl);
+      if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+        setJobUrlNotice({
+          kind: "error",
+          text: "Only http:// and https:// job posting links are supported.",
+        });
+        return;
+      }
+    } catch {
+      setJobUrlNotice({
+        kind: "error",
+        text: "Please enter a valid http:// or https:// job posting link.",
+      });
+      return;
+    }
+
+    setIsFetchingJobUrl(true);
+    try {
+      const response = await fetch("/api/extract/job-posting", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: rawUrl }),
+      });
+
+      const data = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        const msg =
+          data &&
+          typeof data === "object" &&
+          "message" in data &&
+          typeof (data as { message?: unknown }).message === "string"
+            ? (data as { message: string }).message
+            : "Couldn't read that link, please paste the description text.";
+        setJobUrlNotice({ kind: "error", text: msg });
+        return;
+      }
+
+      const payload = data as {
+        readable?: boolean;
+        text?: string;
+        message?: string;
+        truncated?: boolean;
+      } | null;
+
+      if (!payload?.readable || !payload.text) {
+        setJobUrlNotice({
+          kind: "error",
+          text:
+            payload?.message ||
+            "Couldn't read that link, please paste the description text.",
+        });
+        return;
+      }
+
+      setJobDescription(payload.text);
+      setJobUrlNotice({
+        kind: "success",
+        text: payload.truncated
+          ? "Extracted job posting (trimmed to 15,000 characters). Review and edit below."
+          : "Extracted job posting text. Review and edit below before starting.",
+      });
+    } catch {
+      setJobUrlNotice({
+        kind: "error",
+        text: "Couldn't read that link, please paste the description text.",
+      });
+    } finally {
+      setIsFetchingJobUrl(false);
+    }
+  }
+
   async function runResearch() {
     setApiError(null);
     setPendingBriefUrl(null);
@@ -173,12 +368,19 @@ export function IntakeForm() {
     setFieldErrors({});
     setIsSubmitting(true);
 
+    researchAbortRef.current?.abort();
+    const controller = new AbortController();
+    researchAbortRef.current = controller;
+
     try {
       const response = await fetch("/api/research", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed.data),
+        signal: controller.signal,
       });
+
+      if (controller.signal.aborted) return;
 
       const data = await response.json().catch(() => null);
 
@@ -207,17 +409,31 @@ export function IntakeForm() {
 
       const session = createSession(parsed.data, brief);
       navigateToBrief(`/session/${session.id}/brief`);
-    } catch {
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
       setApiError({
         code: "UPSTREAM_ERROR",
         message:
           "Network error while contacting the server. Check your connection and try again.",
       });
       setIsSubmitting(false);
+    } finally {
+      if (researchAbortRef.current === controller) {
+        researchAbortRef.current = null;
+      }
     }
   }
 
   function handleSkipResearchAndPractice() {
+    // Allow skipping immediately even while a research request is in flight.
+    researchAbortRef.current?.abort();
+    researchAbortRef.current = null;
+    setIsSubmitting(false);
     setApiError(null);
     setPendingBriefUrl(null);
 
@@ -556,13 +772,80 @@ export function IntakeForm() {
                 </div>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <label
                   htmlFor="intake-jd"
                   className="block text-sm font-medium text-[var(--ink-primary)]"
                 >
                   Job description
                 </label>
+
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 p-3 space-y-2">
+                  <label
+                    htmlFor="intake-jd-url"
+                    className="flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)]"
+                  >
+                    <Link2 className="w-3.5 h-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+                    Paste a job posting link instead (http/https)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="intake-jd-url"
+                      name="jobPostingUrl"
+                      type="url"
+                      placeholder="https://company.com/careers/role"
+                      value={jobPostingUrl}
+                      onChange={(e) => {
+                        setJobPostingUrl(e.target.value);
+                        if (jobUrlNotice) setJobUrlNotice(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleFetchJobPostingUrl();
+                        }
+                      }}
+                      disabled={isFetchingJobUrl || isSubmitting}
+                      className="ib-input !py-2 text-xs sm:text-sm flex-1"
+                    />
+                    <button
+                      id="intake-jd-fetch-button"
+                      type="button"
+                      onClick={() => void handleFetchJobPostingUrl()}
+                      disabled={isFetchingJobUrl || isSubmitting}
+                      className="ib-btn-secondary !py-2 !px-3.5 text-xs shrink-0"
+                    >
+                      {isFetchingJobUrl ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          Reading link...
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          Fetch posting
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  {jobUrlNotice && (
+                    <p
+                      id="intake-jd-url-notice"
+                      role={jobUrlNotice.kind === "error" ? "alert" : "status"}
+                      className={`text-xs flex items-center gap-1.5 ${
+                        jobUrlNotice.kind === "error"
+                          ? "text-[var(--danger-ink)]"
+                          : "text-[var(--accent-primary)] font-medium"
+                      }`}
+                    >
+                      {jobUrlNotice.kind === "success" && (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{jobUrlNotice.text}</span>
+                    </p>
+                  )}
+                </div>
+
                 <textarea
                   id="intake-jd"
                   name="jobDescription"
@@ -574,26 +857,93 @@ export function IntakeForm() {
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="intake-resume"
-                  className="block text-sm font-medium text-[var(--ink-primary)]"
-                >
-                  Resume (plain text)
-                </label>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="intake-resume"
+                    className="block text-sm font-medium text-[var(--ink-primary)]"
+                  >
+                    Resume (plain text)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={resumeFileInputRef}
+                      id="intake-resume-file"
+                      type="file"
+                      accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                      onChange={(e) => void handleResumeFileChange(e)}
+                      className="sr-only"
+                    />
+                    <button
+                      id="intake-resume-upload-button"
+                      type="button"
+                      onClick={() => resumeFileInputRef.current?.click()}
+                      disabled={isExtractingResume || isSubmitting}
+                      className="ib-btn-secondary !py-1.5 !px-3 text-xs"
+                    >
+                      {isExtractingResume ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                          Extracting text...
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                          Upload resume (PDF, DOCX, TXT)
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {resumeUploadNotice && (
+                  <p
+                    id="intake-resume-upload-notice"
+                    role={resumeUploadNotice.kind === "error" ? "alert" : "status"}
+                    className={`text-xs flex items-center gap-1.5 ${
+                      resumeUploadNotice.kind === "error"
+                        ? "text-[var(--danger-ink)]"
+                        : "text-[var(--accent-primary)] font-medium"
+                    }`}
+                  >
+                    {resumeUploadNotice.kind === "success" && (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>{resumeUploadNotice.text}</span>
+                  </p>
+                )}
+
                 <textarea
                   id="intake-resume"
                   name="resume"
                   rows={4}
-                  placeholder="Paste your resume text so practice questions can probe your real projects..."
+                  placeholder="Paste your resume text (or upload PDF, DOCX, or TXT up to 5 MB above) so practice questions can probe your real projects..."
                   value={resume}
                   onChange={(e) => setResume(e.target.value)}
                   className="ib-input resize-y"
                 />
+                <p className="text-xs text-[var(--ink-muted)]">
+                  Uploaded files are processed in memory and never saved on the server. Max 5 MB.
+                </p>
               </div>
             </div>
           )}
         </section>
+
+        {isSubmitting && !sampleMode && (
+          <EstimatedProgressCard
+            id="intake-research-progress"
+            title={`Building your ${company.trim() || "interview"} research brief...`}
+            subtitle="Searching official prep guides and public candidate reports via Google Search grounding."
+            estimateNote="Usually takes a few minutes (about 1.5 to 2 minutes)."
+            steps={RESEARCH_PROGRESS_STEPS}
+            action={{
+              id: "progress-skip-research-button",
+              label: "Skip research and practice anyway",
+              onClick: handleSkipResearchAndPractice,
+            }}
+          />
+        )}
 
         {apiError && (
           <ErrorBanner
@@ -628,14 +978,14 @@ export function IntakeForm() {
         <div className="border-t border-[var(--border-hairline)] pt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div
             aria-live="polite"
-            className="text-xs text-[var(--ink-muted)] max-w-md"
+            className="text-xs text-[var(--ink-muted)] max-w-md space-y-1"
           >
             {isSubmitting ? (
               <span className="inline-flex items-center gap-2 text-[var(--accent-primary)] font-medium">
                 <Search className="w-3.5 h-3.5 animate-pulse" aria-hidden="true" />
                 {sampleMode
                   ? "Loading sample interview brief (Sample Data Mode, no live search)..."
-                  : "Searching official prep guides, Reddit discussions, and interview write-ups via Google Search grounding..."}
+                  : "Researching via Google Search grounding. You can skip research anytime."}
               </span>
             ) : sampleMode ? (
               <span>
@@ -643,10 +993,18 @@ export function IntakeForm() {
                 placeholder data without searching Google.
               </span>
             ) : (
-              <span>
-                Every claim in your brief is linked to a verified public source and
-                labeled as official or candidate report.
-              </span>
+              <>
+                <p
+                  id="intake-research-headsup"
+                  className="font-medium text-[var(--ink-secondary)]"
+                >
+                  Heads up: building a research brief can take a few minutes.
+                </p>
+                <p>
+                  Every claim in your brief is linked to a verified public source
+                  and labeled as official or candidate report.
+                </p>
+              </>
             )}
           </div>
 
@@ -655,7 +1013,6 @@ export function IntakeForm() {
               id="intake-skip-research-link"
               type="button"
               onClick={handleSkipResearchAndPractice}
-              disabled={isSubmitting}
               className="ib-btn-secondary"
             >
               Skip research

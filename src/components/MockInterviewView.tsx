@@ -1110,15 +1110,6 @@ function ActiveInterviewRoom({
                     <p className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
                       Your spoken answer
                     </p>
-                    <button
-                      id="voice-switch-to-text-button"
-                      type="button"
-                      onClick={handleSwitchToTextFallback}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] cursor-pointer"
-                    >
-                      <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
-                      Type answer instead
-                    </button>
                   </div>
 
                   {/* Live Interim + Final Transcript Preview */}
@@ -1188,6 +1179,17 @@ function ActiveInterviewRoom({
                               : "Start Speaking"}
                           </>
                         )}
+                      </button>
+
+                      <button
+                        id="voice-switch-to-text-button"
+                        type="button"
+                        onClick={handleSwitchToTextFallback}
+                        disabled={isInterviewerThinking || isScoring}
+                        className="inline-flex items-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-xl bg-white text-[var(--ink-primary)] border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Keyboard className="w-4 h-4 text-[var(--ink-secondary)]" aria-hidden="true" />
+                        Type answer instead
                       </button>
 
                       {combinedVoiceAnswer && (

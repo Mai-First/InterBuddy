@@ -32,6 +32,10 @@ import {
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import {
+  EstimatedProgressCard,
+  type ProgressStep,
+} from "@/components/EstimatedProgressCard";
+import {
   PyodideWorkerRunner,
   type PyodideProgressState,
 } from "@/lib/pyodide/runner";
@@ -1055,26 +1059,20 @@ function ActiveCodingWorkspace({
 
       {/* Problem Generation Loading State */}
       {isGeneratingProblem && !problem && (
-        <div
+        <EstimatedProgressCard
           id="coding-problem-loading"
-          role="status"
-          aria-live="polite"
-          className="ib-card p-10 text-center space-y-3"
-        >
-          <Loader2
-            className="w-7 h-7 animate-spin text-[var(--accent-primary)] mx-auto"
-            aria-hidden="true"
-          />
-          <h2 className="text-base font-semibold text-[var(--ink-primary)]">
-            Generating original Python problem &amp; verifying hidden tests...
-          </h2>
-          <p className="text-sm text-[var(--ink-secondary)] max-w-lg mx-auto">
-            InterBuddy writes a fresh problem for {session.intake.company} (
-            {LEVEL_LABELS[session.intake.level]}) and verifies a reference
-            solution against every hidden test in Pyodide on the server before
-            showing it to you.
-          </p>
-        </div>
+          title="Generating original Python problem & verifying hidden tests..."
+          subtitle={`InterBuddy is writing a fresh ${LEVEL_LABELS[session.intake.level]} problem for ${session.intake.company} and verifying a reference solution and rule checks in Pyodide on the server before showing it to you.`}
+          estimateNote="Usually takes a few minutes (about 2 to 2.5 minutes)."
+          steps={
+            [
+              { label: "Writing the problem", afterSeconds: 0 },
+              { label: "Drafting examples and hidden tests", afterSeconds: 35 },
+              { label: "Verifying tests in Python", afterSeconds: 75 },
+              { label: "Checking every rule is tested", afterSeconds: 110 },
+            ] satisfies ProgressStep[]
+          }
+        />
       )}
 
       {/* Main Split Workspace */}
@@ -1756,12 +1754,14 @@ function ActiveCodingWorkspace({
                           )}
 
                           <button
+                            id="coding-voice-switch-to-text"
                             type="button"
                             onClick={() => setPreferChatTextFallback(true)}
-                            className="inline-flex items-center gap-1 text-xs text-[var(--ink-secondary)] hover:text-[var(--accent-primary)] cursor-pointer"
+                            disabled={isChatThinking || isSubmitting}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-lg bg-white border border-[var(--border-strong)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer disabled:opacity-50"
                           >
-                            <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
-                            Type instead
+                            <Keyboard className="w-3.5 h-3.5 text-[var(--ink-secondary)]" aria-hidden="true" />
+                            Type answer instead
                           </button>
                         </div>
 

@@ -18,7 +18,12 @@ import {
   Users,
 } from "lucide-react";
 import { ErrorBanner } from "@/components/ErrorBanner";
+import {
+  EstimatedProgressCard,
+  type ProgressStep,
+} from "@/components/EstimatedProgressCard";
 import { MockInterviewPlanPanel } from "@/components/MockInterviewPlanPanel";
+import { ProcessDisclaimerBanner } from "@/components/ProcessDisclaimerBanner";
 import { useSampleMode } from "@/lib/sample/use-sample-mode";
 import {
   getServerSessionsSnapshot,
@@ -290,6 +295,13 @@ export function ResearchBriefView({ sessionId }: ResearchBriefViewProps) {
     );
   }
 
+  const researchRefreshSteps: ProgressStep[] = [
+    { label: "Searching sources", afterSeconds: 0 },
+    { label: "Reading candidate reports", afterSeconds: 20 },
+    { label: "Verifying citations", afterSeconds: 50 },
+    { label: "Writing your brief", afterSeconds: 80 },
+  ];
+
   if (!session.brief) {
     const { intake } = session;
     return (
@@ -345,6 +357,18 @@ export function ResearchBriefView({ sessionId }: ResearchBriefViewProps) {
             </button>
           </div>
         </div>
+
+        <ProcessDisclaimerBanner variant="skip" />
+
+        {isRefreshing && !sampleMode && (
+          <EstimatedProgressCard
+            id="brief-research-progress"
+            title={`Researching ${intake.company} ${intake.roleTitle} interviews...`}
+            subtitle="Searching public prep pages and candidate reports via Google Search grounding."
+            estimateNote="Usually takes a few minutes (about 1.5 to 2 minutes)."
+            steps={researchRefreshSteps}
+          />
+        )}
 
         {apiError && (
           <ErrorBanner
@@ -443,6 +467,18 @@ export function ResearchBriefView({ sessionId }: ResearchBriefViewProps) {
           </button>
         </div>
       </div>
+
+      <ProcessDisclaimerBanner variant="brief" />
+
+      {isRefreshing && !sampleMode && (
+        <EstimatedProgressCard
+          id="brief-research-progress"
+          title={`Refreshing research for ${intake.company} ${intake.roleTitle}...`}
+          subtitle="Searching public prep pages and candidate reports via Google Search grounding."
+          estimateNote="Usually takes a few minutes (about 1.5 to 2 minutes)."
+          steps={researchRefreshSteps}
+        />
+      )}
 
       {apiError && (
         <ErrorBanner

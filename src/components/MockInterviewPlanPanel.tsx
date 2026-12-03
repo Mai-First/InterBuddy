@@ -200,21 +200,29 @@ export function MockInterviewPlanPanel({
             </button>
 
             {isTechnicalRound && codingEnabled && (
-              <button
-                id="quick-start-coding-button"
-                type="button"
-                onClick={() => {
-                  updateSession(session.id, (prev) => ({
-                    ...prev,
-                    selectedMode: "coding",
-                  }));
-                  router.push(`/session/${session.id}/coding`);
-                }}
-                className="ib-btn-secondary"
-              >
-                <Code2 className="w-4 h-4" aria-hidden="true" />
-                Jump to Coding Mode
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  id="quick-start-coding-button"
+                  type="button"
+                  onClick={() => {
+                    updateSession(session.id, (prev) => ({
+                      ...prev,
+                      selectedMode: "coding",
+                    }));
+                    router.push(`/session/${session.id}/coding`);
+                  }}
+                  className="ib-btn-secondary"
+                >
+                  <Code2 className="w-4 h-4" aria-hidden="true" />
+                  Jump to Coding Mode
+                </button>
+                <span
+                  id="coding-mode-headsup"
+                  className="text-xs text-[var(--ink-secondary)]"
+                >
+                  Heads up: this can take a few minutes.
+                </span>
+              </div>
             )}
           </div>
         </div>
@@ -415,7 +423,7 @@ export function MockInterviewPlanPanel({
                     )}
                   </div>
                   <p className="text-xs text-[var(--ink-secondary)]">
-                    Python in-browser editor (Pyodide), hidden tests, hints &amp; live probing.
+                    Python in-browser editor (Pyodide), hidden tests, hints &amp; live probing. Heads up: generating a verified problem can take a few minutes.
                   </p>
                 </label>
               )}

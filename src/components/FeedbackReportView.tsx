@@ -14,6 +14,7 @@ import {
   Sparkles,
   Target,
 } from "lucide-react";
+import { ProcessDisclaimerBanner } from "@/components/ProcessDisclaimerBanner";
 import {
   getServerSessionsSnapshot,
   listSessions,
@@ -166,6 +167,9 @@ export function FeedbackReportView({ sessionId }: FeedbackReportViewProps) {
           </div>
         </div>
       </div>
+
+      {/* Red Process Disclaimer Banner */}
+      <ProcessDisclaimerBanner variant="feedback" />
 
       {/* Mandatory Disclaimer Banner */}
       <div
