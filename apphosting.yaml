@@ -22,3 +22,10 @@ env:
     secret: gemini-api-key
     availability:
       - RUNTIME
+
+  # Per-IP Gemini call budget per hour. Raised for live demo sessions, where many
+  # attendees on the same campus Wi-Fi share one public IP. Code default is 40.
+  - variable: GEMINI_RATE_LIMIT_PER_HOUR
+    value: "600"
+    availability:
+      - RUNTIME
